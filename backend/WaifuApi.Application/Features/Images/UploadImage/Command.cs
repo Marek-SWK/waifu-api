@@ -8,6 +8,7 @@ using System.Threading.Tasks;
 using Mediator;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Logging;
 using Pgvector.EntityFrameworkCore;
 using WaifuApi.Application.Common.Exceptions;
 using WaifuApi.Application.Common.Extensions;
@@ -37,6 +38,7 @@ public class UploadImageCommandHandler : ICommandHandler<UploadImageCommand, Ima
     private readonly IWaifuDbContext _context;
     private readonly IStorageService _storageService;
     private readonly IImageProcessingService _imageProcessingService;
+    private readonly ILogger<UploadImageCommandHandler> _logger;
     private readonly IReviewPolicy _reviewPolicy;
     private readonly string _cdnBaseUrl;
     private const int HammingDistanceThreshold = 4;
@@ -46,18 +48,21 @@ public class UploadImageCommandHandler : ICommandHandler<UploadImageCommand, Ima
         IStorageService storageService,
         IImageProcessingService imageProcessingService,
         IReviewPolicy reviewPolicy,
-        IConfiguration configuration)
+        IConfiguration configuration,
+        ILogger<UploadImageCommandHandler> logger)
     {
         _context = context;
         _storageService = storageService;
         _imageProcessingService = imageProcessingService;
         _reviewPolicy = reviewPolicy;
+        _logger = logger;
         _cdnBaseUrl = configuration["Cdn:BaseUrl"] ?? throw new InvalidOperationException("Cdn:BaseUrl is required.");
     }
 
     public async ValueTask<ImageDto> Handle(UploadImageCommand request, CancellationToken cancellationToken)
     {
-        var metadata = await _imageProcessingService.ProcessAsync(request.FileStream, request.FileName);
+        var processedImage = await _imageProcessingService.ProcessAsync(request.FileStream, request.FileName);
+        var metadata = processedImage.Metadata;
 
         var targetHash = BitArrayHelper.FromHex(metadata.PerceptualHash);
 
@@ -124,8 +129,9 @@ public class UploadImageCommandHandler : ICommandHandler<UploadImageCommand, Ima
             Tags = tags
         };
 
-        // Create the image and its review task atomically with the S3 upload; if any step fails the
-        // transaction rolls back so we never leave a half-created image or an orphaned task.
+        // Keep the database transaction open until all S3 objects have been uploaded.
+        // S3 uploads are compensated if an upload fails; PostgreSQL and S3 cannot share
+        // a truly atomic transaction.
         await using var transaction = await _context.BeginTransactionAsync(cancellationToken);
 
         _context.Images.Add(image);
@@ -135,15 +141,96 @@ public class UploadImageCommandHandler : ICommandHandler<UploadImageCommand, Ima
             ReviewTaskFactory.NewContent(ReviewableContentType.Image, image.Id, request.UserId, requireImageReview));
         await _context.SaveChangesAsync(cancellationToken);
 
+        var attemptedKeys = new List<string>();
+
         try
         {
+            // Upload the original file unchanged.
             request.FileStream.Position = 0;
-            var s3FileName = $"{image.Id}{metadata.Extension}";
-            await _storageService.UploadAsync(request.FileStream, s3FileName, request.ContentType);
+            var originalKey = $"{image.Id}{metadata.Extension}";
+            attemptedKeys.Add(originalKey);
+
+            await _storageService.UploadAsync(
+                request.FileStream,
+                originalKey,
+                request.ContentType);
+
+            // Upload generated WebP thumbnails. Animated images have no thumbnails.
+            foreach (var thumbnail in processedImage.Thumbnails)
+            {
+                var thumbnailKey =
+                    $"thumbs/{thumbnail.Width}/{image.Id}{metadata.Extension}.webp";
+
+                // Add before the request: a network error can leave the upload outcome uncertain.
+                attemptedKeys.Add(thumbnailKey);
+
+                await using var thumbnailStream =
+                    new MemoryStream(thumbnail.Data, writable: false);
+
+                await _storageService.UploadAsync(
+                    thumbnailStream,
+                    thumbnailKey,
+                    "image/webp");
+            }
         }
-        catch
+        catch (Exception uploadException)
         {
-            await transaction.RollbackAsync(cancellationToken);
+            var compensationErrors = new List<Exception>();
+
+            // Delete every object whose upload was attempted, including one with an uncertain result.
+            foreach (var key in attemptedKeys)
+            {
+                try
+                {
+                    await _storageService.DeleteAsync(key);
+                }
+                catch (Exception cleanupException)
+                {
+                    var wrappedException = new InvalidOperationException(
+                        $"Could not clean up S3 object '{key}' after upload failure.",
+                        cleanupException);
+
+                    compensationErrors.Add(wrappedException);
+                    _logger.LogError(
+                        cleanupException,
+                        "Could not clean up S3 object {ObjectKey} after image upload failure.",
+                        key);
+                }
+            }
+
+            try
+            {
+                await transaction.RollbackAsync(CancellationToken.None);
+            }
+            catch (Exception rollbackException)
+            {
+                compensationErrors.Add(
+                    new InvalidOperationException(
+                        "Could not roll back the database transaction after image upload failure.",
+                        rollbackException));
+
+                _logger.LogCritical(
+                    rollbackException,
+                    "Database rollback failed for image {ImageId}.",
+                    image.Id);
+            }
+
+            if (compensationErrors.Count > 0)
+            {
+                var allExceptions = new List<Exception> { uploadException };
+                allExceptions.AddRange(compensationErrors);
+
+                _logger.LogCritical(
+                    uploadException,
+                    "Image upload failed and compensation was incomplete for image {ImageId}. " +
+                    "S3 objects may require manual cleanup.",
+                    image.Id);
+
+                throw new AggregateException(
+                    $"Image {image.Id} upload failed and compensation was incomplete.",
+                    allExceptions);
+            }
+
             throw;
         }
 

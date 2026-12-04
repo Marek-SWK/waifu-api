@@ -72,7 +72,7 @@ public class GetStorageDiffQueryHandler : IQueryHandler<GetStorageDiffQuery, Pag
         {
             var dbFileNames = new HashSet<string>(dbFileMap.Keys);
             results = s3Keys
-                .Where(key => !dbFileNames.Contains(key))
+                .Where(key => !IsKnownImageObject(key, dbFileNames))
                 .Select(key => new StorageDiffDto
                 {
                     FileName = key
@@ -95,5 +95,34 @@ public class GetStorageDiffQueryHandler : IQueryHandler<GetStorageDiffQuery, Pag
         var totalCount = results.Count;
         var paged = results.Skip((page - 1) * pageSize).Take(pageSize).ToList();
         return new PaginatedList<StorageDiffDto>(paged, totalCount, page, pageSize, _maxPageSize, _defaultPageSize);
+    }
+
+    private static bool IsKnownImageObject(string key, HashSet<string> dbFileNames)
+    {
+	if (dbFileNames.Contains(key))
+	    return true;
+	const string thumb640Prefix = "thumbs/640/";
+        const string thumb1280Prefix = "thumbs/1280/";
+        const string webpSuffix = ".webp";
+
+        var prefix = key.StartsWith(thumb640Prefix, StringComparison.Ordinal)
+            ? thumb640Prefix
+            : key.StartsWith(thumb1280Prefix, StringComparison.Ordinal)
+                ? thumb1280Prefix
+                : null;
+
+        if (prefix is null)
+            return false;
+
+        var thumbnailFileName = key[prefix.Length..];
+
+        // Only recognize a single filename in the expected {original filename}.webp format.
+        if (thumbnailFileName.Length <= webpSuffix.Length
+            || thumbnailFileName.Contains('/')
+            || !thumbnailFileName.EndsWith(webpSuffix, StringComparison.Ordinal))
+            return false;
+
+        var originalFileName = thumbnailFileName[..^webpSuffix.Length];
+        return dbFileNames.Contains(originalFileName);
     }
 }

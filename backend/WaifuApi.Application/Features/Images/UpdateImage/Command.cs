@@ -7,6 +7,7 @@ using System.Threading.Tasks;
 using Mediator;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Logging;
 using Pgvector.EntityFrameworkCore;
 using WaifuApi.Application.Common.Exceptions;
 using WaifuApi.Application.Common.Extensions;
@@ -37,7 +38,7 @@ public class UpdateImageCommandHandler : ICommandHandler<UpdateImageCommand, Ima
     private readonly IWaifuDbContext _context;
     private readonly IStorageService _storageService;
     private readonly IImageProcessingService _imageProcessingService;
-    private readonly ICdnCacheService _cdnCache;
+    private readonly ILogger<UpdateImageCommandHandler> _logger;
     private readonly string _cdnBaseUrl;
     private const int HammingDistanceThreshold = 4;
 
@@ -45,13 +46,13 @@ public class UpdateImageCommandHandler : ICommandHandler<UpdateImageCommand, Ima
         IWaifuDbContext context,
         IStorageService storageService,
         IImageProcessingService imageProcessingService,
-        ICdnCacheService cdnCache,
-        IConfiguration configuration)
+        IConfiguration configuration,
+        ILogger<UpdateImageCommandHandler> logger)
     {
         _context = context;
         _storageService = storageService;
         _imageProcessingService = imageProcessingService;
-        _cdnCache = cdnCache;
+        _logger = logger;
         _cdnBaseUrl = configuration["Cdn:BaseUrl"] ?? throw new InvalidOperationException("Cdn:BaseUrl is required.");
     }
 
@@ -67,21 +68,18 @@ public class UpdateImageCommandHandler : ICommandHandler<UpdateImageCommand, Ima
             throw new KeyNotFoundException($"Image with ID {request.Id} not found.");
         }
 
-        // Track old values for potential rollback and S3 cleanup
+        await using var transaction = await _context.BeginTransactionAsync(cancellationToken);
+
+        // Keep the previous extension for S3 cleanup and CDN invalidation.
         var oldExtension = image.Extension;
-        var oldPerceptualHash = image.PerceptualHash;
-        var oldDominantColor = image.DominantColor;
-        var oldIsAnimated = image.IsAnimated;
-        var oldWidth = image.Width;
-        var oldHeight = image.Height;
-        var oldByteSize = image.ByteSize;
         var fileWasReplaced = false;
-        string? newContentType = null;
+        ProcessedImage? processedImage = null;
 
         // Process new file if provided
         if (request.FileStream != null)
         {
-            var metadata = await _imageProcessingService.ProcessAsync(request.FileStream, request.FileName!);
+            processedImage = await _imageProcessingService.ProcessAsync(request.FileStream, request.FileName!);
+            var metadata = processedImage.Metadata;
 
             // Check for duplicates (excluding the current image)
             var targetHash = BitArrayHelper.FromHex(metadata.PerceptualHash);
@@ -104,7 +102,6 @@ public class UpdateImageCommandHandler : ICommandHandler<UpdateImageCommand, Ima
             image.Height = metadata.Height;
             image.ByteSize = metadata.ByteSize;
             fileWasReplaced = true;
-            newContentType = request.ContentType;
         }
 
         image.Source = request.Source.ToNullIfEmpty()?.Trim();
@@ -191,55 +188,105 @@ public class UpdateImageCommandHandler : ICommandHandler<UpdateImageCommand, Ima
             }
         }
 
-        await _context.SaveChangesAsync(cancellationToken);
-
-        // Handle S3 upload if file was replaced
-        if (fileWasReplaced && request.FileStream != null)
+        if (fileWasReplaced && request.FileStream != null && processedImage != null)
         {
+            var managedKeys = GetImageObjectKeys(image.Id, oldExtension)
+                .Concat(GetImageObjectKeys(image.Id, image.Extension))
+                .Distinct(StringComparer.Ordinal)
+                .ToList();
+
+            var desiredKeys = new HashSet<string>(StringComparer.Ordinal)
+            {
+                $"{image.Id}{image.Extension}"
+            };
+
+            foreach (var thumbnail in processedImage.Thumbnails)
+            {
+                desiredKeys.Add(GetThumbnailObjectKey(
+                    image.Id,
+                    image.Extension,
+                    thumbnail.Width));
+            }
+
+            // Back up every existing object that may be overwritten or deleted.
+            var backupKeys = await CreateBackupsAsync(managedKeys);
+
             try
             {
+                // Upload the unchanged original file.
                 request.FileStream.Position = 0;
-                var newS3FileName = $"{image.Id}{image.Extension}";
-                await _storageService.UploadAsync(request.FileStream, newS3FileName, newContentType!);
+                await _storageService.UploadAsync(
+                    request.FileStream,
+                    $"{image.Id}{image.Extension}",
+                    request.ContentType!);
 
-                // If extension changed, delete the old file from S3
-                if (oldExtension != image.Extension)
+                // Upload generated WebP thumbnails.
+                foreach (var thumbnail in processedImage.Thumbnails)
                 {
-                    var oldS3FileName = $"{image.Id}{oldExtension}";
-                    try
-                    {
-                        await _storageService.DeleteAsync(oldS3FileName);
-                    }
-                    catch
-                    {
-                        // Log but don't fail if old file deletion fails
-                        // The old file will be orphaned but the new one is correctly uploaded
-                    }
+                    var thumbnailKey = GetThumbnailObjectKey(
+                        image.Id,
+                        image.Extension,
+                        thumbnail.Width);
+
+                    await using var thumbnailStream =
+                        new MemoryStream(thumbnail.Data, writable: false);
+
+                    await _storageService.UploadAsync(
+                        thumbnailStream,
+                        thumbnailKey,
+                        "image/webp");
                 }
-            }
-            catch
-            {
-                // Rollback: restore old metadata values
-                image.PerceptualHash = oldPerceptualHash;
-                image.Extension = oldExtension;
-                image.DominantColor = oldDominantColor;
-                image.IsAnimated = oldIsAnimated;
-                image.Width = oldWidth;
-                image.Height = oldHeight;
-                image.ByteSize = oldByteSize;
+
+                // Remove obsolete objects only after all desired objects exist.
+                foreach (var obsoleteKey in managedKeys.Where(key => !desiredKeys.Contains(key)))
+                {
+                    await _storageService.DeleteAsync(obsoleteKey);
+                }
+
+                // Persist metadata only after the S3 replacement succeeded.
                 await _context.SaveChangesAsync(cancellationToken);
+                await transaction.CommitAsync(cancellationToken);
+            }
+            catch (Exception operationException)
+            {
+                var restoreErrors = await RestoreObjectsAsync(managedKeys, backupKeys);
+
+                if (restoreErrors.Count > 0)
+                {
+                    _logger.LogCritical(
+                        operationException,
+                        "S3 rollback failed for image {ImageId}. Backup objects were retained: {BackupKeys}",
+                        image.Id,
+                        string.Join(", ", backupKeys.Values));
+
+                    foreach (var restoreError in restoreErrors)
+                    {
+                        _logger.LogError(
+                            restoreError,
+                            "Failed to restore an S3 object for image {ImageId}.",
+                            image.Id);
+                    }
+
+                    var allExceptions = new List<Exception> { operationException };
+                    allExceptions.AddRange(restoreErrors);
+
+                    throw new AggregateException(
+                        $"Image {image.Id} replacement failed and S3 restoration was incomplete. " +
+                        "Backup objects were retained for manual recovery.",
+                        allExceptions);
+                }
+
+                await DeleteBackupObjectsAsync(backupKeys.Values);
                 throw;
             }
-        }
 
-        // Only the bytes at {id}{ext} changed, so purge just this image (covers a same-URL replacement
-        // and, if the extension changed, the old file too). Metadata-only edits need no purge.
-        if (fileWasReplaced)
+            // Successful replacement: remove temporary backups.
+            await DeleteBackupObjectsAsync(backupKeys.Values);
+        }
+        else
         {
-            var extensions = oldExtension == image.Extension
-                ? new[] { image.Extension }
-                : new[] { image.Extension, oldExtension };
-            await _cdnCache.PurgeImageAsync(image.Id, extensions, cancellationToken);
+            await _context.SaveChangesAsync(cancellationToken);
+            await transaction.CommitAsync(cancellationToken);
         }
 
         var dto = image.ToDto(_cdnBaseUrl, includeUploaderId: true);
@@ -247,4 +294,94 @@ public class UpdateImageCommandHandler : ICommandHandler<UpdateImageCommand, Ima
         dto.LikedAt = null;
         return dto;
     }
+
+    private static IEnumerable<string> GetImageObjectKeys(long imageId, string extension)
+    {
+        yield return $"{imageId}{extension}";
+        yield return GetThumbnailObjectKey(imageId, extension, 640);
+        yield return GetThumbnailObjectKey(imageId, extension, 1280);
+    }
+
+    private static string GetThumbnailObjectKey(long imageId, string extension, int width)
+        => $"thumbs/{width}/{imageId}{extension}.webp";
+
+    private async Task<Dictionary<string, string>> CreateBackupsAsync(IEnumerable<string> keys)
+    {
+        var backups = new Dictionary<string, string>(StringComparer.Ordinal);
+        var backupPrefix = $"_waifu-backups/image-replacement/{Guid.NewGuid():N}";
+
+        try
+        {
+            foreach (var key in keys)
+            {
+                if (!await _storageService.ExistsAsync(key))
+                    continue;
+
+                var backupKey = $"{backupPrefix}/{key}";
+                await _storageService.CopyAsync(key, backupKey, isPublic: false);
+                backups.Add(key, backupKey);
+            }
+
+            return backups;
+        }
+        catch
+        {
+            // No source object has been modified yet. Remove partial backups.
+            await DeleteBackupObjectsAsync(backups.Values);
+            throw;
+        }
+    }
+
+    private async Task<List<Exception>> RestoreObjectsAsync(
+        IEnumerable<string> keys,
+        IReadOnlyDictionary<string, string> backups)
+    {
+        var errors = new List<Exception>();
+
+        foreach (var key in keys)
+        {
+            try
+            {
+                if (backups.TryGetValue(key, out var backupKey))
+                {
+                    await _storageService.CopyAsync(
+                        backupKey,
+                        key,
+                        isPublic: true);
+                }
+                else
+                {
+                    // The object did not exist before the replacement.
+                    await _storageService.DeleteAsync(key);
+                }
+            }
+            catch (Exception ex)
+            {
+                errors.Add(new InvalidOperationException(
+                    $"Could not restore S3 object '{key}'.",
+                    ex));
+            }
+        }
+
+        return errors;
+    }
+
+    private async Task DeleteBackupObjectsAsync(IEnumerable<string> backupKeys)
+    {
+        foreach (var backupKey in backupKeys)
+        {
+            try
+            {
+                await _storageService.DeleteAsync(backupKey);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(
+                    ex,
+                    "Could not delete temporary S3 backup object {BackupKey}.",
+                    backupKey);
+            }
+        }
+    }
+
 }

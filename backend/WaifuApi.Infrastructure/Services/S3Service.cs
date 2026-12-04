@@ -1,6 +1,7 @@
 ﻿using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Net;
 using System.Net.Http;
 using System.Threading;
 using System.Threading.Tasks;
@@ -67,6 +68,39 @@ public class S3Service : IStorageService
     public async Task DeleteAsync(string fileName)
     {
         await _s3Client.DeleteObjectAsync(_bucketName, fileName);
+    }
+
+    public async Task<bool> ExistsAsync(string fileName)
+    {
+        try
+        {
+            await _s3Client.GetObjectMetadataAsync(_bucketName, fileName);
+            return true;
+        }
+        catch (AmazonS3Exception ex) when (
+            ex.StatusCode == HttpStatusCode.NotFound ||
+            string.Equals(ex.ErrorCode, "NoSuchKey", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(ex.ErrorCode, "NotFound", StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+    }
+
+    public async Task CopyAsync(
+        string sourceFileName,
+        string destinationFileName,
+        bool isPublic)
+    {
+        var request = new CopyObjectRequest
+        {
+            SourceBucket = _bucketName,
+            SourceKey = sourceFileName,
+            DestinationBucket = _bucketName,
+            DestinationKey = destinationFileName,
+            CannedACL = isPublic ? S3CannedACL.PublicRead : S3CannedACL.Private
+        };
+
+        await _s3Client.CopyObjectAsync(request);
     }
 
     public async Task<List<string>> ListObjectsAsync(CancellationToken ct)

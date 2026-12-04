@@ -19,6 +19,9 @@ public sealed class TestHarness : IDisposable
 {
     private readonly ServiceProvider _services;
 
+    public FakeStorageService Storage { get; }
+    public FakeImageProcessingService ImageProcessing { get; }
+
     public TestHarness(Dictionary<string, string?>? configOverrides = null)
     {
         var config = new Dictionary<string, string?>
@@ -40,14 +43,19 @@ public sealed class TestHarness : IDisposable
         var dbName = Guid.NewGuid().ToString();
 
         var services = new ServiceCollection();
+
+        Storage = new FakeStorageService();
+        ImageProcessing = new FakeImageProcessingService();
+
+        services.AddLogging();
         services.AddSingleton<IConfiguration>(configuration);
         services.AddDbContext<TestDbContext>(o => o
             .UseInMemoryDatabase(dbName)
             .ConfigureWarnings(w => w.Ignore(InMemoryEventId.TransactionIgnoredWarning)));
         services.AddScoped<IWaifuDbContext>(sp => sp.GetRequiredService<TestDbContext>());
-        services.AddScoped<IStorageService, FakeStorageService>();
-        services.AddScoped<IImageProcessingService, FakeImageProcessingService>();
-        services.AddScoped<ICdnCacheService, FakeCdnCacheService>();
+        services.AddSingleton<IStorageService>(Storage);
+        services.AddSingleton<IImageProcessingService>(ImageProcessing);
+
         services.AddApplication();
 
         _services = services.BuildServiceProvider();

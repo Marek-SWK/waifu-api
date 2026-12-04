@@ -1,9 +1,11 @@
 ﻿using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Threading.Tasks;
 using CoenM.ImageHash.HashAlgorithms;
 using Microsoft.Extensions.Configuration;
 using SixLabors.ImageSharp;
+using SixLabors.ImageSharp.Formats.Webp;
 using SixLabors.ImageSharp.PixelFormats;
 using SixLabors.ImageSharp.Processing;
 using WaifuApi.Application.Interfaces;
@@ -21,7 +23,7 @@ public class ImageProcessingService : IImageProcessingService
         _perceptualHash = new PerceptualHash(); 
     }
 
-    public async Task<ImageMetadata> ProcessAsync(Stream stream, string fileName)
+    public async Task<ProcessedImage> ProcessAsync(Stream stream, string fileName)
     {
         stream.Position = 0;
         using var image = await Image.LoadAsync<Rgba32>(stream);
@@ -69,7 +71,7 @@ public class ImageProcessingService : IImageProcessingService
         // Perceptual Hash using CoenM.ImageHash
         var hash = _perceptualHash.Hash(image);
 
-        return new ImageMetadata(
+        var metadata = new ImageMetadata(
             hash.ToString("X16"),
             dominantColor,
             width,
@@ -78,6 +80,34 @@ public class ImageProcessingService : IImageProcessingService
             extension,
             isAnimated
         );
+
+        var thumbnails = new List<ImageThumbnail>();
+
+        // Animated images must retain their original animation.
+        // Do not generate static thumbnails from their first frame.
+        if (!isAnimated)
+        {
+            foreach (var targetWidth in new[] { 640, 1280 })
+            {
+                // Preserve aspect ratio and never upscale smaller images.
+                var scale = Math.Min(1d, targetWidth / (double)width);
+                var thumbnailWidth = Math.Max(1, (int)Math.Round(width * scale));
+                var thumbnailHeight = Math.Max(1, (int)Math.Round(height * scale));
+
+                using var thumbnail = image.Clone(ctx =>
+                    ctx.Resize(thumbnailWidth, thumbnailHeight));
+
+                await using var output = new MemoryStream();
+                await thumbnail.SaveAsWebpAsync(output, new WebpEncoder
+                {
+                    Quality = 82
+                });
+
+                thumbnails.Add(new ImageThumbnail(targetWidth, output.ToArray()));
+            }
+        }
+
+        return new ProcessedImage(metadata, thumbnails);
     }
 
     private string GetDominantColor(Image<Rgba32> image)
