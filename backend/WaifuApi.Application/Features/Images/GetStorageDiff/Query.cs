@@ -119,19 +119,12 @@ public class GetStorageDiffQueryHandler : IQueryHandler<GetStorageDiffQuery, Pag
             return true;
 
         const string thumbnailsPrefix = "thumbs/";
-        const string legacy640Prefix = "thumbs/640/";
-        const string legacy1280Prefix = "thumbs/1280/";
         const string webpSuffix = ".webp";
 
-        string thumbnailFileName;
-        if (key.StartsWith(legacy640Prefix, StringComparison.Ordinal))
-            thumbnailFileName = key[legacy640Prefix.Length..];
-        else if (key.StartsWith(legacy1280Prefix, StringComparison.Ordinal))
-            thumbnailFileName = key[legacy1280Prefix.Length..];
-        else if (key.StartsWith(thumbnailsPrefix, StringComparison.Ordinal))
-            thumbnailFileName = key[thumbnailsPrefix.Length..];
-        else
+        if (!key.StartsWith(thumbnailsPrefix, StringComparison.Ordinal))
             return false;
+
+        var thumbnailFileName = key[thumbnailsPrefix.Length..];
 
         // Only recognize one filename in the expected {original filename}.webp format.
         if (thumbnailFileName.Length <= webpSuffix.Length

@@ -84,16 +84,6 @@ public class DeleteImageTests
             [$"thumbs/{imageId}.png.webp"] = new(
                 new byte[] { 13, 14, 15, 16 },
                 "image/webp",
-                true),
-
-            [$"thumbs/640/{imageId}.png.webp"] = new(
-                new byte[] { 5, 6, 7, 8 },
-                "image/webp",
-                true),
-
-            [$"thumbs/1280/{imageId}.png.webp"] = new(
-                new byte[] { 9, 10, 11, 12 },
-                "image/webp",
                 true)
         };
 

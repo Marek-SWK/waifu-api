@@ -293,8 +293,6 @@ public class UpdateImageCommandHandler : ICommandHandler<UpdateImageCommand, Ima
     {
         yield return $"{imageId}{extension}";
         yield return GetThumbnailObjectKey(imageId, extension);
-        yield return $"thumbs/640/{imageId}{extension}.webp";
-        yield return $"thumbs/1280/{imageId}{extension}.webp";
     }
 
     private static string GetThumbnailObjectKey(long imageId, string extension)

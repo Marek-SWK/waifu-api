@@ -24,13 +24,8 @@ public class UpdateImageTests
             "image/png");
 
         harness.Storage.SeedObject(
-            $"thumbs/640/{imageId}.png.webp",
+            $"thumbs/{imageId}.png.webp",
             new byte[] { 4, 5, 6 },
-            "image/webp");
-
-        harness.Storage.SeedObject(
-            $"thumbs/1280/{imageId}.png.webp",
-            new byte[] { 7, 8, 9 },
             "image/webp");
 
         var gifBytes = new byte[] { 10, 11, 12, 13 };
@@ -101,13 +96,8 @@ public class UpdateImageTests
             "image/png");
 
         harness.Storage.SeedObject(
-            $"thumbs/640/{imageId}.png.webp",
+            $"thumbs/{imageId}.png.webp",
             new byte[] { 4, 5, 6 },
-            "image/webp");
-
-        harness.Storage.SeedObject(
-            $"thumbs/1280/{imageId}.png.webp",
-            new byte[] { 7, 8, 9 },
             "image/webp");
 
         var originalBytes = new byte[] { 10, 11, 12, 13 };
@@ -181,20 +171,14 @@ public class UpdateImageTests
         var imageId = await harness.SeedImageAsync();
 
         var originalBytes = new byte[] { 1, 2, 3 };
-        var original640 = new byte[] { 4, 5, 6 };
-        var original1280 = new byte[] { 7, 8, 9 };
+        var originalThumbnail = new byte[] { 4, 5, 6 };
 
         harness.Storage.SeedObject(
             $"{imageId}.png", originalBytes, "image/png");
 
         harness.Storage.SeedObject(
-            $"thumbs/640/{imageId}.png.webp",
-            original640,
-            "image/webp");
-
-        harness.Storage.SeedObject(
-            $"thumbs/1280/{imageId}.png.webp",
-            original1280,
+            $"thumbs/{imageId}.png.webp",
+            originalThumbnail,
             "image/webp");
 
         var replacementBytes = new byte[] { 10, 11, 12, 13 };
@@ -237,19 +221,15 @@ public class UpdateImageTests
 
         Assert.Equal(".png", image.Extension);
 
-        Assert.Equal(3, harness.Storage.Objects.Count);
+        Assert.Equal(2, harness.Storage.Objects.Count);
 
         Assert.Equal(
             originalBytes,
             harness.Storage.Objects[$"{imageId}.png"].Data);
 
         Assert.Equal(
-            original640,
-            harness.Storage.Objects[$"thumbs/640/{imageId}.png.webp"].Data);
-
-        Assert.Equal(
-            original1280,
-            harness.Storage.Objects[$"thumbs/1280/{imageId}.png.webp"].Data);
+            originalThumbnail,
+            harness.Storage.Objects[$"thumbs/{imageId}.png.webp"].Data);
 
         Assert.DoesNotContain(
             harness.Storage.Objects.Keys,
@@ -269,20 +249,14 @@ public class UpdateImageTests
         var imageId = await harness.SeedImageAsync();
 
         var originalBytes = new byte[] { 1, 2, 3 };
-        var original640 = new byte[] { 4, 5, 6 };
-        var original1280 = new byte[] { 7, 8, 9 };
+        var originalThumbnail = new byte[] { 4, 5, 6 };
 
         harness.Storage.SeedObject(
             $"{imageId}.png", originalBytes, "image/png");
 
         harness.Storage.SeedObject(
-            $"thumbs/640/{imageId}.png.webp",
-            original640,
-            "image/webp");
-
-        harness.Storage.SeedObject(
-            $"thumbs/1280/{imageId}.png.webp",
-            original1280,
+            $"thumbs/{imageId}.png.webp",
+            originalThumbnail,
             "image/webp");
 
         var replacementBytes = new byte[] { 10, 11, 12, 13 };
@@ -325,19 +299,15 @@ public class UpdateImageTests
 
         Assert.Equal(".png", image.Extension);
 
-        Assert.Equal(3, harness.Storage.Objects.Count);
+        Assert.Equal(2, harness.Storage.Objects.Count);
 
         Assert.Equal(
             originalBytes,
             harness.Storage.Objects[$"{imageId}.png"].Data);
 
         Assert.Equal(
-            original640,
-            harness.Storage.Objects[$"thumbs/640/{imageId}.png.webp"].Data);
-
-        Assert.Equal(
-            original1280,
-            harness.Storage.Objects[$"thumbs/1280/{imageId}.png.webp"].Data);
+            originalThumbnail,
+            harness.Storage.Objects[$"thumbs/{imageId}.png.webp"].Data);
 
         Assert.DoesNotContain(
             harness.Storage.Objects.Keys,

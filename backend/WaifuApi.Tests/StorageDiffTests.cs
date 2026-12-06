@@ -22,18 +22,13 @@ public class StorageDiffTests
         {
             $"{imageId}.png",
             $"thumbs/{imageId}.png.webp",
-            $"thumbs/640/{imageId}.png.webp",
-            $"thumbs/1280/{imageId}.png.webp",
 
             // Thumbnails without a corresponding database image are genuine orphans.
-            "thumbs/640/99999.png.webp",
-            "thumbs/1280/99999.png.webp",
             "thumbs/99999.png.webp",
 
-            // Unknown files and unsupported thumbnail paths remain visible.
+            // Unknown files and malformed nested thumbnail paths remain visible.
             "legacy/unknown.bin",
-            $"thumbs/320/{imageId}.png.webp",
-            $"thumbs/640/nested/{imageId}.png.webp",
+            $"thumbs/nested/{imageId}.png.webp",
             "99999.png",
 
             // Healthcheck objects are excluded.
@@ -51,16 +46,13 @@ public class StorageDiffTests
             },
             CancellationToken.None);
 
-        Assert.Equal(7, result.TotalCount);
+        Assert.Equal(4, result.TotalCount);
         Assert.Equal(
             new[]
             {
-                "thumbs/640/99999.png.webp",
-                "thumbs/1280/99999.png.webp",
                 "thumbs/99999.png.webp",
                 "legacy/unknown.bin",
-                $"thumbs/320/{imageId}.png.webp",
-                $"thumbs/640/nested/{imageId}.png.webp",
+                $"thumbs/nested/{imageId}.png.webp",
                 "99999.png"
             },
             result.Items.Select(x => x.FileName));
@@ -74,9 +66,7 @@ public class StorageDiffTests
 
         var storage = new TestStorageService(new List<string>
         {
-            $"thumbs/{imageId}.png.webp",
-            $"thumbs/640/{imageId}.png.webp",
-            $"thumbs/1280/{imageId}.png.webp"
+            $"thumbs/{imageId}.png.webp"
         });
 
         var handler = new GetStorageDiffQueryHandler(
