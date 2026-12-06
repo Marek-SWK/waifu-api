@@ -87,7 +87,7 @@ public class ImageProcessingService : IImageProcessingService
         // Do not generate static thumbnails from their first frame.
         if (!isAnimated)
         {
-            foreach (var targetWidth in new[] { 640, 1280 })
+            foreach (var targetWidth in new[] { 640 })
             {
                 // Preserve aspect ratio and never upscale smaller images.
                 var scale = Math.Min(1d, targetWidth / (double)width);

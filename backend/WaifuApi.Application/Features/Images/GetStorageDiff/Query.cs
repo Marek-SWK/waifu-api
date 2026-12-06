@@ -17,7 +17,8 @@ namespace WaifuApi.Application.Features.Images.GetStorageDiff;
 public enum StorageDiffMode
 {
     OrphansInS3,
-    MissingFromS3
+    MissingFromS3,
+    MissingThumbnails
 }
 
 public class StorageDiffDto
@@ -79,6 +80,21 @@ public class GetStorageDiffQueryHandler : IQueryHandler<GetStorageDiffQuery, Pag
                 })
                 .ToList();
         }
+        else if (request.Mode == StorageDiffMode.MissingThumbnails)
+        {
+            results = dbImages
+                .Where(i =>
+                    !i.IsAnimated &&
+                    s3Set.Contains($"{i.Id}{i.Extension}") &&
+                    !s3Set.Contains($"thumbs/{i.Id}{i.Extension}.webp"))
+                .Select(i => new StorageDiffDto
+                {
+                    Id = i.Id,
+                    FileName = $"thumbs/{i.Id}{i.Extension}.webp",
+                    Image = i.ToDto(_cdnBaseUrl, true)
+                })
+                .ToList();
+        }
         else
         {
             results = dbImages
@@ -99,24 +115,25 @@ public class GetStorageDiffQueryHandler : IQueryHandler<GetStorageDiffQuery, Pag
 
     private static bool IsKnownImageObject(string key, HashSet<string> dbFileNames)
     {
-	if (dbFileNames.Contains(key))
-	    return true;
-	const string thumb640Prefix = "thumbs/640/";
-        const string thumb1280Prefix = "thumbs/1280/";
+        if (dbFileNames.Contains(key))
+            return true;
+
+        const string thumbnailsPrefix = "thumbs/";
+        const string legacy640Prefix = "thumbs/640/";
+        const string legacy1280Prefix = "thumbs/1280/";
         const string webpSuffix = ".webp";
 
-        var prefix = key.StartsWith(thumb640Prefix, StringComparison.Ordinal)
-            ? thumb640Prefix
-            : key.StartsWith(thumb1280Prefix, StringComparison.Ordinal)
-                ? thumb1280Prefix
-                : null;
-
-        if (prefix is null)
+        string thumbnailFileName;
+        if (key.StartsWith(legacy640Prefix, StringComparison.Ordinal))
+            thumbnailFileName = key[legacy640Prefix.Length..];
+        else if (key.StartsWith(legacy1280Prefix, StringComparison.Ordinal))
+            thumbnailFileName = key[legacy1280Prefix.Length..];
+        else if (key.StartsWith(thumbnailsPrefix, StringComparison.Ordinal))
+            thumbnailFileName = key[thumbnailsPrefix.Length..];
+        else
             return false;
 
-        var thumbnailFileName = key[prefix.Length..];
-
-        // Only recognize a single filename in the expected {original filename}.webp format.
+        // Only recognize one filename in the expected {original filename}.webp format.
         if (thumbnailFileName.Length <= webpSuffix.Length
             || thumbnailFileName.Contains('/')
             || !thumbnailFileName.EndsWith(webpSuffix, StringComparison.Ordinal))

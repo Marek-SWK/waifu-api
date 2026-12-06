@@ -69,19 +69,13 @@ public class ImageProcessingTests
         Assert.Equal(originalBytes.Length, result.Metadata.ByteSize);
         Assert.False(result.Metadata.IsAnimated);
 
-        Assert.Equal(2, result.Thumbnails.Count);
-        Assert.Equal(640, result.Thumbnails[0].Width);
-        Assert.Equal(1280, result.Thumbnails[1].Width);
+        var thumbnail = Assert.Single(result.Thumbnails);
+        Assert.Equal(640, thumbnail.Width);
 
         await AssertThumbnailAsync(
-            result.Thumbnails[0].Data,
+            thumbnail.Data,
             640,
             360);
-
-        await AssertThumbnailAsync(
-            result.Thumbnails[1].Data,
-            1280,
-            720);
 
         Assert.Equal(originalSnapshot, inputStream.ToArray());
     }
@@ -105,15 +99,10 @@ public class ImageProcessingTests
             "small.png");
 
         Assert.False(result.Metadata.IsAnimated);
-        Assert.Equal(2, result.Thumbnails.Count);
+        var thumbnail = Assert.Single(result.Thumbnails);
 
         await AssertThumbnailAsync(
-            result.Thumbnails[0].Data,
-            320,
-            180);
-
-        await AssertThumbnailAsync(
-            result.Thumbnails[1].Data,
+            thumbnail.Data,
             320,
             180);
     }

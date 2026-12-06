@@ -15,7 +15,7 @@ interface StorageDiffDto {
     image: ImageDto | null;
 }
 
-type DiffMode = 'OrphansInS3' | 'MissingFromS3';
+type DiffMode = 'OrphansInS3' | 'MissingFromS3' | 'MissingThumbnails';
 
 const defaultPageSize = 30;
 
@@ -94,6 +94,7 @@ const StorageDiff = () => {
     };
 
     const handleBulkDelete = async () => {
+        if (tab === 'MissingThumbnails') return;
         try {
             if (tab === 'OrphansInS3') {
                 await api.delete('/storage-diff/s3', { data: { fileNames: Array.from(selectedItems) } });
@@ -110,7 +111,7 @@ const StorageDiff = () => {
     };
 
     const handleSingleDelete = async () => {
-        if (!deletingSingle) return;
+        if (!deletingSingle || tab === 'MissingThumbnails') return;
         try {
             if (tab === 'OrphansInS3') {
                 await api.delete('/storage-diff/s3', { data: { fileNames: [deletingSingle.fileName] } });
@@ -150,10 +151,15 @@ const StorageDiff = () => {
                 </div>
 
                 <div className="flex bg-secondary p-1 rounded-xl">
-                    {([['OrphansInS3', 'Orphans in S3'], ['MissingFromS3', 'Missing from S3']] as const).map(([mode, label]) => (
+                    {([['OrphansInS3', 'Orphans in S3'], ['MissingFromS3', 'Missing from S3'], ['MissingThumbnails', 'Missing thumbnails']] as const).map(([mode, label]) => (
                         <button
                             key={mode}
-                            onClick={() => setTab(mode)}
+                            onClick={() => {
+                                setTab(mode);
+                                setSelectedItems(new Set());
+                                setConfirmingBulkDelete(false);
+                                setDeletingSingle(null);
+                            }}
                             className={`px-6 py-2 rounded-lg text-sm font-bold transition-all ${tab === mode ? 'bg-background text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground'}`}
                         >
                             {label}
@@ -163,7 +169,7 @@ const StorageDiff = () => {
             </div>
 
             {/* Action bar */}
-            {items.length > 0 && (
+            {tab !== 'MissingThumbnails' && items.length > 0 && (
                 <div className="flex flex-wrap items-center gap-2 sm:gap-4 mb-4 p-3 bg-card border border-border rounded-xl sticky top-0 z-10">
                     <label className="flex items-center gap-2 cursor-pointer">
                         <input
@@ -230,6 +236,23 @@ const StorageDiff = () => {
                                     </div>
                                 );
                             })}
+                        </div>
+                    ) : tab === 'MissingThumbnails' ? (
+                        <div className="space-y-2">
+                            {items.map(item => (
+                                <div
+                                    key={getItemKey(item)}
+                                    className="flex items-center gap-4 p-4 bg-card border border-border rounded-xl"
+                                >
+                                    <FileQuestion size={20} className="text-amber-500 shrink-0" />
+                                    <div className="min-w-0 flex-1">
+                                        <div className="font-mono text-sm text-foreground truncate">{item.fileName}</div>
+                                        <div className="text-xs text-muted-foreground">
+                                            Image #{item.id} is static and has an original in S3, but no 640px thumbnail.
+                                        </div>
+                                    </div>
+                                </div>
+                            ))}
                         </div>
                     ) : (
                         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">

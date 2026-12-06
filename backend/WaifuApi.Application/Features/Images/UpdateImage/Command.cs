@@ -202,10 +202,7 @@ public class UpdateImageCommandHandler : ICommandHandler<UpdateImageCommand, Ima
 
             foreach (var thumbnail in processedImage.Thumbnails)
             {
-                desiredKeys.Add(GetThumbnailObjectKey(
-                    image.Id,
-                    image.Extension,
-                    thumbnail.Width));
+                desiredKeys.Add(GetThumbnailObjectKey(image.Id, image.Extension));
             }
 
             // Back up every existing object that may be overwritten or deleted.
@@ -223,10 +220,7 @@ public class UpdateImageCommandHandler : ICommandHandler<UpdateImageCommand, Ima
                 // Upload generated WebP thumbnails.
                 foreach (var thumbnail in processedImage.Thumbnails)
                 {
-                    var thumbnailKey = GetThumbnailObjectKey(
-                        image.Id,
-                        image.Extension,
-                        thumbnail.Width);
+                    var thumbnailKey = GetThumbnailObjectKey(image.Id, image.Extension);
 
                     await using var thumbnailStream =
                         new MemoryStream(thumbnail.Data, writable: false);
@@ -298,12 +292,13 @@ public class UpdateImageCommandHandler : ICommandHandler<UpdateImageCommand, Ima
     private static IEnumerable<string> GetImageObjectKeys(long imageId, string extension)
     {
         yield return $"{imageId}{extension}";
-        yield return GetThumbnailObjectKey(imageId, extension, 640);
-        yield return GetThumbnailObjectKey(imageId, extension, 1280);
+        yield return GetThumbnailObjectKey(imageId, extension);
+        yield return $"thumbs/640/{imageId}{extension}.webp";
+        yield return $"thumbs/1280/{imageId}{extension}.webp";
     }
 
-    private static string GetThumbnailObjectKey(long imageId, string extension, int width)
-        => $"thumbs/{width}/{imageId}{extension}.webp";
+    private static string GetThumbnailObjectKey(long imageId, string extension)
+        => $"thumbs/{imageId}{extension}.webp";
 
     private async Task<Dictionary<string, string>> CreateBackupsAsync(IEnumerable<string> keys)
     {

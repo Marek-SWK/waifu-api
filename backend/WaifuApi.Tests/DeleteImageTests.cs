@@ -40,7 +40,7 @@ public class DeleteImageTests
         var imageId = await harness.SeedImageAsync();
         var expectedObjects = SeedImageObjects(harness, imageId);
 
-        var failingKey = $"thumbs/640/{imageId}.png.webp";
+        var failingKey = $"thumbs/{imageId}.png.webp";
         harness.Storage.FailOperation = "Delete";
         harness.Storage.FailKey = failingKey;
         harness.Storage.FailAfterMutation = failAfterMutation;
@@ -79,6 +79,11 @@ public class DeleteImageTests
             [$"{imageId}.png"] = new(
                 new byte[] { 1, 2, 3, 4 },
                 "image/png",
+                true),
+
+            [$"thumbs/{imageId}.png.webp"] = new(
+                new byte[] { 13, 14, 15, 16 },
+                "image/webp",
                 true),
 
             [$"thumbs/640/{imageId}.png.webp"] = new(

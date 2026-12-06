@@ -159,7 +159,7 @@ public class UploadImageCommandHandler : ICommandHandler<UploadImageCommand, Ima
             foreach (var thumbnail in processedImage.Thumbnails)
             {
                 var thumbnailKey =
-                    $"thumbs/{thumbnail.Width}/{image.Id}{metadata.Extension}.webp";
+                    $"thumbs/{image.Id}{metadata.Extension}.webp";
 
                 // Add before the request: a network error can leave the upload outcome uncertain.
                 attemptedKeys.Add(thumbnailKey);

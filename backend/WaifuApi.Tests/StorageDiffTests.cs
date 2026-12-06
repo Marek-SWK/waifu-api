@@ -21,12 +21,14 @@ public class StorageDiffTests
         var orphanKeys = new List<string>
         {
             $"{imageId}.png",
+            $"thumbs/{imageId}.png.webp",
             $"thumbs/640/{imageId}.png.webp",
             $"thumbs/1280/{imageId}.png.webp",
 
             // Thumbnails without a corresponding database image are genuine orphans.
             "thumbs/640/99999.png.webp",
             "thumbs/1280/99999.png.webp",
+            "thumbs/99999.png.webp",
 
             // Unknown files and unsupported thumbnail paths remain visible.
             "legacy/unknown.bin",
@@ -49,12 +51,13 @@ public class StorageDiffTests
             },
             CancellationToken.None);
 
-        Assert.Equal(6, result.TotalCount);
+        Assert.Equal(7, result.TotalCount);
         Assert.Equal(
             new[]
             {
                 "thumbs/640/99999.png.webp",
                 "thumbs/1280/99999.png.webp",
+                "thumbs/99999.png.webp",
                 "legacy/unknown.bin",
                 $"thumbs/320/{imageId}.png.webp",
                 $"thumbs/640/nested/{imageId}.png.webp",
@@ -71,6 +74,7 @@ public class StorageDiffTests
 
         var storage = new TestStorageService(new List<string>
         {
+            $"thumbs/{imageId}.png.webp",
             $"thumbs/640/{imageId}.png.webp",
             $"thumbs/1280/{imageId}.png.webp"
         });
@@ -94,6 +98,42 @@ public class StorageDiffTests
         Assert.Equal(imageId, missing.Id);
     }
 
+    [Fact]
+    public async Task MissingThumbnails_ListsOnlyStaticImagesWithPresentOriginals()
+    {
+        await using var db = CreateDb();
+        var missingThumbnailId = await AddImageAsync(db);
+        var existingThumbnailId = await AddImageAsync(db);
+        var animatedImageId = await AddImageAsync(db, isAnimated: true);
+        _ = await AddImageAsync(db); // Original is also missing, so this is not a thumbnail-only discrepancy.
+
+        var storage = new TestStorageService(new List<string>
+        {
+            $"{missingThumbnailId}.png",
+            $"{existingThumbnailId}.png",
+            $"thumbs/{existingThumbnailId}.png.webp",
+            $"{animatedImageId}.gif"
+        });
+
+        var handler = new GetStorageDiffQueryHandler(
+            db,
+            storage,
+            CreateConfiguration());
+
+        var result = await handler.Handle(
+            new GetStorageDiffQuery
+            {
+                Mode = StorageDiffMode.MissingThumbnails,
+                Page = 1,
+                PageSize = 100
+            },
+            CancellationToken.None);
+
+        var missing = Assert.Single(result.Items);
+        Assert.Equal(missingThumbnailId, missing.Id);
+        Assert.Equal($"thumbs/{missingThumbnailId}.png.webp", missing.FileName);
+    }
+
     private static TestDbContext CreateDb()
     {
         var options = new DbContextOptionsBuilder<TestDbContext>()
@@ -103,12 +143,13 @@ public class StorageDiffTests
         return new TestDbContext(options);
     }
 
-    private static async Task<long> AddImageAsync(TestDbContext db)
+    private static async Task<long> AddImageAsync(TestDbContext db, bool isAnimated = false)
     {
         var image = new Image
         {
             PerceptualHash = new BitArray(64),
-            Extension = ".png",
+            Extension = isAnimated ? ".gif" : ".png",
+            IsAnimated = isAnimated,
             DominantColor = "#000000",
             Width = 100,
             Height = 100,

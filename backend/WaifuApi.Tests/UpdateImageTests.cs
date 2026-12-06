@@ -89,7 +89,7 @@ public class UpdateImageTests
 
 
 [Fact]
-    public async Task UpdateImage_ChangesExtension_ReplacesOriginalAndThumbnails()
+    public async Task UpdateImage_ChangesExtension_ReplacesOriginalAndSingleThumbnail()
     {
         using var harness = new TestHarness();
 
@@ -112,7 +112,6 @@ public class UpdateImageTests
 
         var originalBytes = new byte[] { 10, 11, 12, 13 };
         var thumbnail640 = new byte[] { 20, 21, 22 };
-        var thumbnail1280 = new byte[] { 30, 31, 32 };
 
         harness.ImageProcessing.Result = new ProcessedImage(
             new ImageMetadata(
@@ -125,8 +124,7 @@ public class UpdateImageTests
                 false),
             new[]
             {
-                new ImageThumbnail(640, thumbnail640),
-                new ImageThumbnail(1280, thumbnail1280)
+                new ImageThumbnail(640, thumbnail640)
             });
 
         using var stream = new MemoryStream(originalBytes);
@@ -151,7 +149,7 @@ public class UpdateImageTests
         Assert.Equal(1920, image.Width);
         Assert.Equal(1080, image.Height);
 
-        Assert.Equal(3, harness.Storage.Objects.Count);
+        Assert.Equal(2, harness.Storage.Objects.Count);
 
         Assert.Equal(
             originalBytes,
@@ -162,17 +160,10 @@ public class UpdateImageTests
 
         Assert.Equal(
             thumbnail640,
-            harness.Storage.Objects[$"thumbs/640/{imageId}.jpg.webp"].Data);
+            harness.Storage.Objects[$"thumbs/{imageId}.jpg.webp"].Data);
         Assert.Equal(
             "image/webp",
-            harness.Storage.Objects[$"thumbs/640/{imageId}.jpg.webp"].ContentType);
-
-        Assert.Equal(
-            thumbnail1280,
-            harness.Storage.Objects[$"thumbs/1280/{imageId}.jpg.webp"].Data);
-        Assert.Equal(
-            "image/webp",
-            harness.Storage.Objects[$"thumbs/1280/{imageId}.jpg.webp"].ContentType);
+            harness.Storage.Objects[$"thumbs/{imageId}.jpg.webp"].ContentType);
 
         Assert.DoesNotContain(
             harness.Storage.Objects.Keys,
@@ -219,12 +210,11 @@ public class UpdateImageTests
                 false),
             new[]
             {
-                new ImageThumbnail(640, new byte[] { 20, 21, 22 }),
-                new ImageThumbnail(1280, new byte[] { 30, 31, 32 })
+                new ImageThumbnail(640, new byte[] { 20, 21, 22 })
             });
 
         harness.Storage.FailOperation = "Upload";
-        harness.Storage.FailKey = $"thumbs/640/{imageId}.jpg.webp";
+        harness.Storage.FailKey = $"thumbs/{imageId}.jpg.webp";
         harness.Storage.FailAfterMutation = failAfterMutation;
 
         using var stream = new MemoryStream(replacementBytes);
@@ -308,8 +298,7 @@ public class UpdateImageTests
                 false),
             new[]
             {
-                new ImageThumbnail(640, new byte[] { 20, 21, 22 }),
-                new ImageThumbnail(1280, new byte[] { 30, 31, 32 })
+                new ImageThumbnail(640, new byte[] { 20, 21, 22 })
             });
 
         harness.Storage.FailOperation = "Delete";

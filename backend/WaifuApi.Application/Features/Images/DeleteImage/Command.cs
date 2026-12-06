@@ -124,6 +124,7 @@ public class DeleteImageCommandHandler : ICommandHandler<DeleteImageCommand>
         return new[]
         {
             $"{imageId}{extension}",
+            $"thumbs/{imageId}{extension}.webp",
             $"thumbs/640/{imageId}{extension}.webp",
             $"thumbs/1280/{imageId}{extension}.webp"
         };

@@ -116,7 +116,7 @@ const ImageCard = ({ image, onDelete, onRemove, onEdit, onSuggest, forceOverlay 
                     )}
 
                     <img
-                        src={imgCard(image.url)}
+                        src={imgCard(image.url, image.isAnimated)}
                         alt={`Img ${image.id}`}
                         loading="lazy"
                         onLoad={() => setIsImageLoaded(true)}
