@@ -9,6 +9,7 @@ using Microsoft.AspNetCore.Mvc;
 using WaifuApi.Application.Common.Models;
 using WaifuApi.Application.Features.Images.BulkDeleteImages;
 using WaifuApi.Application.Features.Images.DeleteS3Objects;
+using WaifuApi.Application.Features.Images.GenerateMissingThumbnails;
 using WaifuApi.Application.Features.Images.GetStorageDiff;
 using WaifuApi.Web.Constants;
 using WaifuApi.Web.Models;
@@ -90,6 +91,24 @@ public class StorageDiffController : ControllerBase
     }
 
     /// <summary>
+    /// Generate missing 640px thumbnails for one or more static images.
+    /// </summary>
+    /// <param name="request">The image IDs to process.</param>
+    /// <returns>A result for each requested image ID.</returns>
+    /// <response code="200">Thumbnail generation results.</response>
+    [HttpPost("thumbnails")]
+    [ProducesResponseType(typeof(GenerateMissingThumbnailsResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ErrorResponse), StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(ErrorResponse), StatusCodes.Status403Forbidden)]
+    public async Task<ActionResult<GenerateMissingThumbnailsResponse>> GenerateThumbnails(
+        [FromBody] GenerateThumbnailsRequest request)
+    {
+        var result = await _mediator.Send(
+            new GenerateMissingThumbnailsCommand(request.ImageIds, request.OverwriteExisting));
+        return Ok(result);
+    }
+
+    /// <summary>
     /// Delete database records for images missing from S3.
     /// </summary>
     /// <remarks>
@@ -159,4 +178,17 @@ public class DeleteDbRecordsRequest
     /// </summary>
     [Required]
     public List<long> ImageIds { get; set; } = new();
+}
+
+/// <summary>Request body for generating missing thumbnails.</summary>
+public class GenerateThumbnailsRequest
+{
+    /// <summary>Image IDs to process (1–100). Set OverwriteExisting to replace existing thumbnails.</summary>
+    [Required]
+    [MinLength(1)]
+    [MaxLength(100)]
+    public List<long> ImageIds { get; set; } = new();
+
+    /// <summary>Regenerate even if the thumbnail object already exists.</summary>
+    public bool OverwriteExisting { get; set; }
 }

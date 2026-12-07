@@ -13,7 +13,7 @@ namespace WaifuApi.Tests;
 public class StorageDiffTests
 {
     [Fact]
-    public async Task OrphansInS3_RecognizesMatchingWebpThumbnails()
+    public async Task OrphansInS3_ListsLegacy640ThumbnailsButRecognizesCurrentOnes()
     {
         await using var db = CreateDb();
         var imageId = await AddImageAsync(db);
@@ -23,6 +23,10 @@ public class StorageDiffTests
             $"{imageId}.png",
             $"thumbs/{imageId}.png.webp",
 
+            // Legacy 640 thumbnails should be surfaced for manual cleanup.
+            $"thumbs/640/{imageId}.png.webp",
+
+            // Flat thumbnails matching an existing original are current and should remain hidden.
             // Thumbnails without a corresponding database image are genuine orphans.
             "thumbs/99999.png.webp",
 
@@ -46,10 +50,11 @@ public class StorageDiffTests
             },
             CancellationToken.None);
 
-        Assert.Equal(4, result.TotalCount);
+        Assert.Equal(5, result.TotalCount);
         Assert.Equal(
             new[]
             {
+                $"thumbs/640/{imageId}.png.webp",
                 "thumbs/99999.png.webp",
                 "legacy/unknown.bin",
                 $"thumbs/nested/{imageId}.png.webp",
@@ -180,6 +185,9 @@ public class StorageDiffTests
     {
         public Task UploadAsync(Stream stream, string fileName, string contentType)
             => Task.CompletedTask;
+
+        public Task<byte[]> DownloadAsync(string fileName, CancellationToken cancellationToken = default)
+            => Task.FromResult(Array.Empty<byte>());
 
         public Task DeleteAsync(string fileName)
             => Task.CompletedTask;

@@ -29,7 +29,7 @@ public class FakeStorageService : IStorageService
 
     public List<StorageOperation> Operations { get; } = new();
 
-    /// <summary>Operation name to fail: Upload, Delete, Exists or Copy.</summary>
+    /// <summary>Operation name to fail: Upload, Download, Delete, Exists or Copy.</summary>
     public string? FailOperation { get; set; }
 
     /// <summary>Optional key to match. For Copy this is the destination key.</summary>
@@ -81,6 +81,19 @@ public class FakeStorageService : IStorageService
 
         ThrowAfterMutation(failure);
         return Task.CompletedTask;
+    }
+
+    public Task<byte[]> DownloadAsync(string fileName, CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        var failure = Record("Download", fileName);
+        ThrowBeforeMutation(failure);
+
+        if (!_objects.TryGetValue(fileName, out var source))
+            throw new FileNotFoundException($"Fake S3 object '{fileName}' does not exist.");
+
+        ThrowAfterMutation(failure);
+        return Task.FromResult(source.Data.ToArray());
     }
 
     public Task<bool> ExistsAsync(string fileName)

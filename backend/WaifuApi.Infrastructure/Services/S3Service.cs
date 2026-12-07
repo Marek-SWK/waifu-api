@@ -65,6 +65,14 @@ public class S3Service : IStorageService
         await _s3Client.PutObjectAsync(request);
     }
 
+    public async Task<byte[]> DownloadAsync(string fileName, CancellationToken cancellationToken = default)
+    {
+        using var response = await _s3Client.GetObjectAsync(_bucketName, fileName, cancellationToken);
+        await using var content = new MemoryStream();
+        await response.ResponseStream.CopyToAsync(content, cancellationToken);
+        return content.ToArray();
+    }
+
     public async Task DeleteAsync(string fileName)
     {
         await _s3Client.DeleteObjectAsync(_bucketName, fileName);

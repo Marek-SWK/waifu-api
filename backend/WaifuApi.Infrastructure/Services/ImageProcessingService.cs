@@ -5,6 +5,7 @@ using System.Threading.Tasks;
 using CoenM.ImageHash.HashAlgorithms;
 using Microsoft.Extensions.Configuration;
 using SixLabors.ImageSharp;
+using SixLabors.ImageSharp.Formats;
 using SixLabors.ImageSharp.Formats.Webp;
 using SixLabors.ImageSharp.PixelFormats;
 using SixLabors.ImageSharp.Processing;
@@ -26,7 +27,12 @@ public class ImageProcessingService : IImageProcessingService
     public async Task<ProcessedImage> ProcessAsync(Stream stream, string fileName)
     {
         stream.Position = 0;
-        using var image = await Image.LoadAsync<Rgba32>(stream);
+        using var image = await Image.LoadAsync<Rgba32>(
+            new DecoderOptions
+            {
+                ColorProfileHandling = ColorProfileHandling.Convert
+            },
+            stream);
         
         var width = image.Width;
         var height = image.Height;
@@ -90,17 +96,27 @@ public class ImageProcessingService : IImageProcessingService
             foreach (var targetWidth in new[] { 640 })
             {
                 // Preserve aspect ratio and never upscale smaller images.
-                var scale = Math.Min(1d, targetWidth / (double)width);
-                var thumbnailWidth = Math.Max(1, (int)Math.Round(width * scale));
-                var thumbnailHeight = Math.Max(1, (int)Math.Round(height * scale));
+                // Match the previously generated ImageMagick WebPs: normalize orientation,
+                // resize with a sharp downsampling filter, and omit source metadata.
+                using var thumbnail = image.Clone(ctx => ctx.AutoOrient());
+                var scale = Math.Min(1d, targetWidth / (double)thumbnail.Width);
+                var thumbnailWidth = Math.Max(1, (int)Math.Round(thumbnail.Width * scale));
+                var thumbnailHeight = Math.Max(1, (int)Math.Round(thumbnail.Height * scale));
 
-                using var thumbnail = image.Clone(ctx =>
-                    ctx.Resize(thumbnailWidth, thumbnailHeight));
+                thumbnail.Mutate(ctx => ctx.Resize(new ResizeOptions
+                {
+                    Size = new Size(thumbnailWidth, thumbnailHeight),
+                    Mode = ResizeMode.Stretch,
+                    Sampler = KnownResamplers.Lanczos3,
+                    Compand = true
+                }));
 
                 await using var output = new MemoryStream();
                 await thumbnail.SaveAsWebpAsync(output, new WebpEncoder
                 {
-                    Quality = 82
+                    Quality = 80,
+                    Method = WebpEncodingMethod.Level3,
+                    SkipMetadata = true
                 });
 
                 thumbnails.Add(new ImageThumbnail(targetWidth, output.ToArray()));
