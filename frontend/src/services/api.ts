@@ -40,7 +40,14 @@ export function formatApiError(error: AxiosError<ProblemDetails>): { message: st
     if (error.response) {
         const { data, status } = error.response;
 
-        if (data?.errors) {
+        if (status === 413) {
+            const configuredMaxUploadSizeMb = Number(getEnv('VITE_UPLOAD_MAX_SIZE_MB'));
+            const maxUploadSizeMb = Number.isFinite(configuredMaxUploadSizeMb) && configuredMaxUploadSizeMb > 0
+                ? configuredMaxUploadSizeMb
+                : 10;
+            message = `The image is too large. Maximum image upload size is ${maxUploadSizeMb} MB.`;
+            type = 'warning';
+        } else if (data?.errors) {
             const validationErrors = Object.values(data.errors).flat();
             if (validationErrors.length > 0) {
                 message = String(validationErrors[0]);

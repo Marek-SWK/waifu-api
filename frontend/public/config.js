@@ -9,5 +9,6 @@
     VITE_STATUS_URL: "",
     VITE_GITHUB_URL: "",
     VITE_TOS_URL: "",
+    VITE_UPLOAD_MAX_SIZE_MB: "",
     VITE_CDN_URL: ""
 };

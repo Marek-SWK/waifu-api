@@ -56,9 +56,22 @@ const Upload = () => {
   }, [fileList]);
 
   const onSubmit = async (data: UploadForm) => {
+    const file = data.file?.[0];
+    if (!file) return;
+
+    const configuredMaxUploadSizeMb = Number(getEnv('VITE_UPLOAD_MAX_SIZE_MB'));
+    const maxUploadSizeMb = Number.isFinite(configuredMaxUploadSizeMb) && configuredMaxUploadSizeMb > 0
+      ? configuredMaxUploadSizeMb
+      : 10;
+    if (file.size > maxUploadSizeMb * 1024 * 1024) {
+      const fileSizeMb = (file.size / (1024 * 1024)).toFixed(1);
+      showNotification('warning', `This file is ${fileSizeMb} MB. The maximum upload size is ${maxUploadSizeMb} MB.`);
+      return;
+    }
+
     setIsUploading(true);
     const formData = new FormData();
-    formData.append('file', data.file[0]);
+    formData.append('file', file);
 
     // Updated keys: tags (slugs) and artists (ids)
     selectedTags.forEach(tag => formData.append('tags', tag.slug || slugify(tag.name.trim())));

@@ -12,6 +12,7 @@ interface Window {
     VITE_STATUS_URL?: string;
     VITE_GITHUB_URL?: string;
     VITE_TOS_URL?: string;
+    VITE_UPLOAD_MAX_SIZE_MB?: string;
     VITE_CDN_URL?: string;
   }
 }
@@ -27,6 +28,7 @@ interface ImportMetaEnv {
   readonly VITE_STATUS_URL?: string
   readonly VITE_GITHUB_URL?: string
   readonly VITE_TOS_URL?: string
+  readonly VITE_UPLOAD_MAX_SIZE_MB?: string
   readonly VITE_CDN_URL?: string
 }
 

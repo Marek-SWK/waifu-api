@@ -12,6 +12,7 @@ echo "  VITE_DISCORD_SERVER_URL: \"${VITE_DISCORD_SERVER_URL}\"," >> /usr/share/
 echo "  VITE_STATUS_URL: \"${VITE_STATUS_URL}\"," >> /usr/share/nginx/html/config.js
 echo "  VITE_GITHUB_URL: \"${VITE_GITHUB_URL}\"," >> /usr/share/nginx/html/config.js
 echo "  VITE_TOS_URL: \"${VITE_TOS_URL}\"," >> /usr/share/nginx/html/config.js
+echo "  VITE_UPLOAD_MAX_SIZE_MB: \"${VITE_UPLOAD_MAX_SIZE_MB:-10}\"," >> /usr/share/nginx/html/config.js
 echo "  VITE_CDN_URL: \"${VITE_CDN_URL:-}\"" >> /usr/share/nginx/html/config.js
 echo "};" >> /usr/share/nginx/html/config.js
 
