@@ -75,7 +75,8 @@ public class ImageProcessingService : IImageProcessingService
         var dominantColor = GetDominantColor(image);
 
         // Perceptual Hash using CoenM.ImageHash
-        var hash = _perceptualHash.Hash(image);
+        using var hashImage = image.Clone();
+        var hash = _perceptualHash.Hash(hashImage);
 
         var metadata = new ImageMetadata(
             hash.ToString("X16"),
