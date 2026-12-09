@@ -11,6 +11,7 @@ import { useMetadata } from '../hooks/useMetadata';
 import { ImageDto, Role } from '../types';
 import { useRequireAuth } from '../hooks/useRequireAuth';
 import { getEnv } from '../utils/env';
+import { getMaxUploadSizeMb } from '../utils/uploadLimit';
 
 interface UploadForm {
   file: FileList;
@@ -59,13 +60,10 @@ const Upload = () => {
     const file = data.file?.[0];
     if (!file) return;
 
-    const configuredMaxUploadSizeMb = Number(getEnv('VITE_UPLOAD_MAX_SIZE_MB'));
-    const maxUploadSizeMb = Number.isFinite(configuredMaxUploadSizeMb) && configuredMaxUploadSizeMb > 0
-      ? configuredMaxUploadSizeMb
-      : 10;
+    const maxUploadSizeMb = getMaxUploadSizeMb();
     if (file.size > maxUploadSizeMb * 1024 * 1024) {
       const fileSizeMb = (file.size / (1024 * 1024)).toFixed(1);
-      showNotification('warning', `This file is ${fileSizeMb} MB. The maximum upload size is ${maxUploadSizeMb} MB.`);
+      showNotification('error', `This file is ${fileSizeMb} MB. The maximum upload size is ${maxUploadSizeMb} MB.`);
       return;
     }
 

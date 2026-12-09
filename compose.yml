@@ -36,7 +36,7 @@ services:
       - VITE_GITHUB_URL=${GITHUB_URL}
       - VITE_TOS_URL=${DOCS_URL}/docs/terms-of-service
       - VITE_CDN_URL=${Cdn__BaseUrl}
-      - VITE_UPLOAD_MAX_SIZE_MB=${Image__MaxUploadSizeMb:-10}
+      - VITE_UPLOAD_MAX_SIZE_MB=${Image__MaxUploadSizeMb}
     ports:
       - "127.0.0.1:${FRONTEND_PORT}:80"
     depends_on:
