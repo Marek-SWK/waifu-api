@@ -255,7 +255,7 @@ const ImageModal = ({ isOpen, onClose, initialData, onSubmit, onDelete, suggestC
                             <label className="block text-sm font-bold mb-1.5 text-muted-foreground uppercase tracking-wider">Image</label>
                             <div className="w-full h-48 border border-border rounded-xl overflow-hidden bg-muted">
                                 {initialData?.url && (
-                                    <img src={imgCard(initialData.url)} className="w-full h-full object-contain" alt="Current image" />
+                                    <img src={imgCard(initialData.url, initialData.isAnimated)} className="w-full h-full object-contain" alt="Current image" />
                                 )}
                             </div>
                         </div>
@@ -273,7 +273,7 @@ const ImageModal = ({ isOpen, onClose, initialData, onSubmit, onDelete, suggestC
                                         </div>
                                     ) : initialData?.url ? (
                                         <div className="relative w-full h-full">
-                                            <img src={imgCard(initialData.url)} className="w-full h-full object-contain" alt="Current image" />
+                                            <img src={imgCard(initialData.url, initialData.isAnimated)} className="w-full h-full object-contain" alt="Current image" />
                                             <div className="absolute inset-0 bg-black/60 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center text-white font-medium">
                                                 <Upload size={20} className="mr-2" /> Replace image
                                             </div>

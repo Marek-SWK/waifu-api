@@ -381,7 +381,7 @@ const ImageTaskCard = ({ task, actions }: { task: ReviewTask; actions: CardActio
         <Link to={`/images/${task.targetId}`} className="block bg-muted">
             <div className="w-full aspect-[16/10] overflow-hidden" style={{ backgroundColor: image.dominantColor || undefined }}>
                 <img
-                    src={imgCard(image.url)}
+                    src={imgCard(image.url, image.isAnimated)}
                     alt={`Image ${task.targetId}`}
                     className={`w-full h-full object-cover ${image.isNsfw ? 'blur-xl hover:blur-none transition-[filter] duration-300 transform-gpu' : ''}`}
                     loading="lazy"

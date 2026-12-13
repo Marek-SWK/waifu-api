@@ -48,7 +48,7 @@ export const ReportCard = ({ report, showReporter, footer }: ReportCardProps) =>
                 <Link to={`/images/${report.imageId}`} className="block bg-muted">
                     <div className="w-full aspect-[16/10] overflow-hidden">
                         <img
-                            src={imgCard(report.image.url)}
+                            src={imgCard(report.image.url, report.image.isAnimated)}
                             alt={`Reported image ${report.imageId}`}
                             className={`w-full h-full object-cover ${report.image.isNsfw ? 'blur-xl hover:blur-none transition-[filter] duration-300 transform-gpu' : ''}`}
                             loading="lazy"

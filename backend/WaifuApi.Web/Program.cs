@@ -52,7 +52,7 @@ else
 var builder = WebApplication.CreateBuilder(args);
 
 // Configure max upload size from config (default 10MB)
-var maxUploadSizeMb = int.TryParse(builder.Configuration["Image:MaxUploadSizeMb"], out var configuredMb) ? configuredMb : 10;
+var maxUploadSizeMb = ImageUploadLimits.GetMaxUploadSizeMb(builder.Configuration);
 builder.WebHost.ConfigureKestrel(options =>
 {
     options.Limits.MaxRequestBodySize = maxUploadSizeMb * 1024L * 1024L;

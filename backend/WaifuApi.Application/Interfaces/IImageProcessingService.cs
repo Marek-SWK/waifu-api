@@ -1,4 +1,5 @@
 ﻿using System.IO;
+using System.Collections.Generic;
 using System.Threading.Tasks;
 
 namespace WaifuApi.Application.Interfaces;
@@ -13,7 +14,14 @@ public record ImageMetadata(
     bool IsAnimated
 );
 
+public record ImageThumbnail(int Width, byte[] Data);
+
+public record ProcessedImage(
+    ImageMetadata Metadata,
+    IReadOnlyList<ImageThumbnail> Thumbnails
+);
+
 public interface IImageProcessingService
 {
-    Task<ImageMetadata> ProcessAsync(Stream stream, string fileName);
+    Task<ProcessedImage> ProcessAsync(Stream stream, string fileName);
 }

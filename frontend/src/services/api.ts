@@ -1,6 +1,7 @@
 ﻿import axios, { AxiosError, InternalAxiosRequestConfig } from 'axios';
 import { globalErrorBus } from './eventBus';
 import { getEnv } from '../utils/env';
+import { getMaxUploadSizeMb } from '../utils/uploadLimit';
 import { ProblemDetails } from '../types';
 
 // Extend AxiosRequestConfig to include our custom property
@@ -40,11 +41,15 @@ export function formatApiError(error: AxiosError<ProblemDetails>): { message: st
     if (error.response) {
         const { data, status } = error.response;
 
-        if (data?.errors) {
+        if (status === 413) {
+            const maxUploadSizeMb = getMaxUploadSizeMb();
+            message = `The image is too large. Maximum image upload size is ${maxUploadSizeMb} MB.`;
+            type = 'error';
+        } else if (data?.errors) {
             const validationErrors = Object.values(data.errors).flat();
             if (validationErrors.length > 0) {
                 message = String(validationErrors[0]);
-                type = 'warning';
+                type = /file size|too large/i.test(message) ? 'error' : 'warning';
             }
         } else if (data?.detail) {
             message = data.detail;

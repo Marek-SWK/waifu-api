@@ -48,8 +48,14 @@ ENV GITHUB_URL=${GITHUB_URL}
 
 # Copy package files
 COPY docs/package*.json ./
+COPY docs/vendor/faker-postman-stub ./vendor/faker-postman-stub
 
 RUN npm ci
+
+# postman-collection only loads these Faker 5 APIs; docs never evaluate them.
+RUN mkdir -p node_modules/postman-collection/vendor \
+    && rm -rf node_modules/postman-collection/vendor/faker-postman-stub \
+    && cp -R vendor/faker-postman-stub node_modules/postman-collection/vendor/faker-postman-stub
 
 # Copy docs source
 COPY docs/ .

@@ -1,9 +1,12 @@
 ﻿using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Threading.Tasks;
 using CoenM.ImageHash.HashAlgorithms;
 using Microsoft.Extensions.Configuration;
 using SixLabors.ImageSharp;
+using SixLabors.ImageSharp.Formats;
+using SixLabors.ImageSharp.Formats.Webp;
 using SixLabors.ImageSharp.PixelFormats;
 using SixLabors.ImageSharp.Processing;
 using WaifuApi.Application.Interfaces;
@@ -21,10 +24,15 @@ public class ImageProcessingService : IImageProcessingService
         _perceptualHash = new PerceptualHash(); 
     }
 
-    public async Task<ImageMetadata> ProcessAsync(Stream stream, string fileName)
+    public async Task<ProcessedImage> ProcessAsync(Stream stream, string fileName)
     {
         stream.Position = 0;
-        using var image = await Image.LoadAsync<Rgba32>(stream);
+        using var image = await Image.LoadAsync<Rgba32>(
+            new DecoderOptions
+            {
+                ColorProfileHandling = ColorProfileHandling.Convert
+            },
+            stream);
         
         var width = image.Width;
         var height = image.Height;
@@ -67,9 +75,10 @@ public class ImageProcessingService : IImageProcessingService
         var dominantColor = GetDominantColor(image);
 
         // Perceptual Hash using CoenM.ImageHash
-        var hash = _perceptualHash.Hash(image);
+        using var hashImage = image.Clone();
+        var hash = _perceptualHash.Hash(hashImage);
 
-        return new ImageMetadata(
+        var metadata = new ImageMetadata(
             hash.ToString("X16"),
             dominantColor,
             width,
@@ -78,6 +87,44 @@ public class ImageProcessingService : IImageProcessingService
             extension,
             isAnimated
         );
+
+        var thumbnails = new List<ImageThumbnail>();
+
+        // Animated images must retain their original animation.
+        // Do not generate static thumbnails from their first frame.
+        if (!isAnimated)
+        {
+            foreach (var targetWidth in new[] { 640 })
+            {
+                // Preserve aspect ratio and never upscale smaller images.
+                // Match the previously generated ImageMagick WebPs: normalize orientation,
+                // resize with a sharp downsampling filter, and omit source metadata.
+                using var thumbnail = image.Clone(ctx => ctx.AutoOrient());
+                var scale = Math.Min(1d, targetWidth / (double)thumbnail.Width);
+                var thumbnailWidth = Math.Max(1, (int)Math.Round(thumbnail.Width * scale));
+                var thumbnailHeight = Math.Max(1, (int)Math.Round(thumbnail.Height * scale));
+
+                thumbnail.Mutate(ctx => ctx.Resize(new ResizeOptions
+                {
+                    Size = new Size(thumbnailWidth, thumbnailHeight),
+                    Mode = ResizeMode.Stretch,
+                    Sampler = KnownResamplers.Lanczos3,
+                    Compand = true
+                }));
+
+                await using var output = new MemoryStream();
+                await thumbnail.SaveAsWebpAsync(output, new WebpEncoder
+                {
+                    Quality = 80,
+                    Method = WebpEncodingMethod.Level3,
+                    SkipMetadata = true
+                });
+
+                thumbnails.Add(new ImageThumbnail(targetWidth, output.ToArray()));
+            }
+        }
+
+        return new ProcessedImage(metadata, thumbnails);
     }
 
     private string GetDominantColor(Image<Rgba32> image)

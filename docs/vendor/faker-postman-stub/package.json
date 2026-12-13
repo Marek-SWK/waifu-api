@@ -1,0 +1,11 @@
+{
+  "name": "@faker-js/faker",
+  "version": "10.6.0",
+  "private": true,
+  "description": "No-op replacement for unused Postman dynamic-variable Faker APIs",
+  "main": "index.cjs",
+  "exports": {
+    ".": "./index.cjs",
+    "./locale/en": "./index.cjs"
+  }
+}

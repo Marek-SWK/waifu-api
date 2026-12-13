@@ -2,12 +2,21 @@ import { useState, useEffect } from 'react';
 import api from '../services/api';
 import { ImageDto, ImageFormData, PaginatedList } from '../types';
 import { useNotification } from '../context/NotificationContext';
-import { HardDrive, Trash2, Edit2, Check, FileQuestion, Database } from 'lucide-react';
+import { HardDrive, Trash2, Edit2, Check, FileQuestion, Database, ImagePlus, Loader2, RefreshCw } from 'lucide-react';
 import ImageModal from '../components/modals/ImageModal';
 import ConfirmModal from '../components/modals/ConfirmModal';
 import Pagination from '../components/Pagination';
 import { useRequireAuth } from '../hooks/useRequireAuth';
 import { useImageUpdate } from '../hooks/useImageUpdate';
+
+interface GenerateThumbnailsResponse {
+    results: {
+        imageId: number;
+        success: boolean;
+        alreadyExists: boolean;
+        error: string | null;
+    }[];
+}
 
 interface StorageDiffDto {
     id: number | null;
@@ -15,7 +24,7 @@ interface StorageDiffDto {
     image: ImageDto | null;
 }
 
-type DiffMode = 'OrphansInS3' | 'MissingFromS3';
+type DiffMode = 'OrphansInS3' | 'MissingFromS3' | 'MissingThumbnails';
 
 const defaultPageSize = 30;
 
@@ -27,6 +36,8 @@ const StorageDiff = () => {
     const [loading, setLoading] = useState(false);
 
     const [items, setItems] = useState<StorageDiffDto[]>([]);
+    const [generatingIds, setGeneratingIds] = useState<Set<number>>(new Set());
+    const [regenerateImageId, setRegenerateImageId] = useState('');
     const [page, setPage] = useState(1);
     const [totalPages, setTotalPages] = useState(1);
     const [totalCount, setTotalCount] = useState(0);
@@ -94,6 +105,7 @@ const StorageDiff = () => {
     };
 
     const handleBulkDelete = async () => {
+        if (tab === 'MissingThumbnails') return;
         try {
             if (tab === 'OrphansInS3') {
                 await api.delete('/storage-diff/s3', { data: { fileNames: Array.from(selectedItems) } });
@@ -110,7 +122,7 @@ const StorageDiff = () => {
     };
 
     const handleSingleDelete = async () => {
-        if (!deletingSingle) return;
+        if (!deletingSingle || tab === 'MissingThumbnails') return;
         try {
             if (tab === 'OrphansInS3') {
                 await api.delete('/storage-diff/s3', { data: { fileNames: [deletingSingle.fileName] } });
@@ -122,6 +134,34 @@ const StorageDiff = () => {
             fetchData();
         } catch {
             // Handled globally
+        }
+    };
+
+    const handleGenerateThumbnails = async (imageIds: number[], overwriteExisting = false) => {
+        const uniqueImageIds = [...new Set(imageIds)];
+        if (uniqueImageIds.length === 0 || generatingIds.size > 0) return;
+
+        setGeneratingIds(new Set(uniqueImageIds));
+        try {
+            const { data } = await api.post<GenerateThumbnailsResponse>(
+                '/storage-diff/thumbnails',
+                { imageIds: uniqueImageIds, overwriteExisting }
+            );
+            const created = data.results.filter(result => result.success && !result.alreadyExists).length;
+            const existing = data.results.filter(result => result.success && result.alreadyExists).length;
+            const failed = data.results.filter(result => !result.success).length;
+
+            showNotification(
+                failed > 0 ? 'warning' : 'success',
+                'Created ' + created + ' thumbnail(s), ' + existing + ' already existed, ' + failed + ' failed.'
+            );
+            setSelectedItems(new Set());
+            if (overwriteExisting && failed === 0) setRegenerateImageId('');
+            await fetchData();
+        } catch {
+            // Handled globally
+        } finally {
+            setGeneratingIds(new Set());
         }
     };
 
@@ -150,10 +190,16 @@ const StorageDiff = () => {
                 </div>
 
                 <div className="flex bg-secondary p-1 rounded-xl">
-                    {([['OrphansInS3', 'Orphans in S3'], ['MissingFromS3', 'Missing from S3']] as const).map(([mode, label]) => (
+                    {([['OrphansInS3', 'Orphans in S3'], ['MissingFromS3', 'Missing from S3'], ['MissingThumbnails', 'Missing thumbnails']] as const).map(([mode, label]) => (
                         <button
                             key={mode}
-                            onClick={() => setTab(mode)}
+                            onClick={() => {
+                                setTab(mode);
+                                setSelectedItems(new Set());
+                                setConfirmingBulkDelete(false);
+                                setDeletingSingle(null);
+                            }}
+                            disabled={generatingIds.size > 0}
                             className={`px-6 py-2 rounded-lg text-sm font-bold transition-all ${tab === mode ? 'bg-background text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground'}`}
                         >
                             {label}
@@ -161,6 +207,36 @@ const StorageDiff = () => {
                     ))}
                 </div>
             </div>
+
+            {tab === 'MissingThumbnails' && (
+                <div className="flex flex-col sm:flex-row sm:items-center gap-3 mb-4 p-3 bg-card border border-border rounded-xl">
+                    <div className="flex-1">
+                        <p className="text-sm font-bold text-foreground">Regenerate an existing thumbnail</p>
+                        <p className="text-xs text-muted-foreground">Use this to repair a thumbnail that was generated incorrectly.</p>
+                    </div>
+                    <div className="flex items-center gap-2">
+                        <input
+                            id="regenerate-thumbnail-image-id"
+                            type="number"
+                            min="1"
+                            step="1"
+                            value={regenerateImageId}
+                            onChange={event => setRegenerateImageId(event.target.value)}
+                            placeholder="Image ID, e.g. 8613"
+                            aria-label="Image ID to regenerate"
+                            className="w-44 px-3 py-1.5 rounded-lg bg-background border border-border text-sm"
+                        />
+                        <button
+                            onClick={() => handleGenerateThumbnails([Number(regenerateImageId)], true)}
+                            disabled={!regenerateImageId || !Number.isInteger(Number(regenerateImageId)) || Number(regenerateImageId) < 1 || generatingIds.size > 0}
+                            className="px-3 py-1.5 rounded-lg text-sm font-bold bg-primary text-primary-foreground disabled:opacity-40 disabled:cursor-not-allowed hover:opacity-90 transition-opacity whitespace-nowrap flex items-center gap-2"
+                        >
+                            {generatingIds.size > 0 ? <Loader2 size={16} className="animate-spin" /> : <RefreshCw size={16} />}
+                            Regenerate
+                        </button>
+                    </div>
+                </div>
+            )}
 
             {/* Action bar */}
             {items.length > 0 && (
@@ -183,13 +259,27 @@ const StorageDiff = () => {
                     <span className="text-xs text-muted-foreground ml-auto whitespace-nowrap">
                         {totalCount} discrepanc{totalCount === 1 ? 'y' : 'ies'}
                     </span>
-                    <button
-                        onClick={() => setConfirmingBulkDelete(true)}
-                        disabled={selectedItems.size === 0}
-                        className="px-3 py-1.5 rounded-lg text-sm font-bold bg-destructive text-destructive-foreground disabled:opacity-40 disabled:cursor-not-allowed hover:opacity-90 transition-opacity whitespace-nowrap"
-                    >
-                        Delete selected
-                    </button>
+                    {tab === 'MissingThumbnails' ? (
+                        <button
+                            onClick={() => handleGenerateThumbnails(items
+                                .filter(item => selectedItems.has(getItemKey(item)))
+                                .map(item => item.id)
+                                .filter((id): id is number => id !== null))}
+                            disabled={selectedItems.size === 0 || generatingIds.size > 0}
+                            className="px-3 py-1.5 rounded-lg text-sm font-bold bg-primary text-primary-foreground disabled:opacity-40 disabled:cursor-not-allowed hover:opacity-90 transition-opacity whitespace-nowrap flex items-center gap-2"
+                        >
+                            {generatingIds.size > 0 ? <Loader2 size={16} className="animate-spin" /> : <ImagePlus size={16} />}
+                            {generatingIds.size > 0 ? 'Creating...' : 'Create selected'}
+                        </button>
+                    ) : (
+                        <button
+                            onClick={() => setConfirmingBulkDelete(true)}
+                            disabled={selectedItems.size === 0}
+                            className="px-3 py-1.5 rounded-lg text-sm font-bold bg-destructive text-destructive-foreground disabled:opacity-40 disabled:cursor-not-allowed hover:opacity-90 transition-opacity whitespace-nowrap"
+                        >
+                            Delete selected
+                        </button>
+                    )}
                 </div>
             )}
 
@@ -226,6 +316,46 @@ const StorageDiff = () => {
                                             title="Delete from S3"
                                         >
                                             <Trash2 size={16} />
+                                        </button>
+                                    </div>
+                                );
+                            })}
+                        </div>
+                    ) : tab === 'MissingThumbnails' ? (
+                        <div className="space-y-2">
+                            {items.map(item => {
+                                const key = getItemKey(item);
+                                const imageId = item.id;
+                                const isGenerating = imageId !== null && generatingIds.has(imageId);
+                                return (
+                                    <div
+                                        key={key}
+                                        className={"flex items-center gap-4 p-4 bg-card border rounded-xl transition-all " + (selectedItems.has(key) ? 'border-primary/50 bg-primary/5' : 'border-border')}
+                                    >
+                                        <input
+                                            type="checkbox"
+                                            checked={selectedItems.has(key)}
+                                            onChange={() => toggleSelect(key)}
+                                            disabled={generatingIds.size > 0}
+                                            className="w-4 h-4 rounded border-border accent-primary shrink-0"
+                                            aria-label="Select image for thumbnail generation"
+                                        />
+                                        <FileQuestion size={20} className="text-amber-500 shrink-0" />
+                                        <div className="min-w-0 flex-1">
+                                            <div className="font-mono text-sm text-foreground truncate">{item.fileName}</div>
+                                            <div className="text-xs text-muted-foreground">
+                                                Image #{item.id} is static and has an original in S3, but no 640px thumbnail.
+                                            </div>
+                                        </div>
+                                        <button
+                                            onClick={() => imageId !== null && handleGenerateThumbnails([imageId])}
+                                            disabled={imageId === null || generatingIds.size > 0}
+                                            className="px-3 py-1.5 rounded-lg text-sm font-bold bg-primary text-primary-foreground disabled:opacity-40 disabled:cursor-not-allowed hover:opacity-90 transition-opacity shrink-0 flex items-center gap-2"
+                                            title="Create thumbnail"
+                                            aria-label="Create thumbnail"
+                                        >
+                                            {isGenerating ? <Loader2 size={16} className="animate-spin" /> : <ImagePlus size={16} />}
+                                            <span className="hidden sm:inline">{isGenerating ? 'Creating...' : 'Create'}</span>
                                         </button>
                                     </div>
                                 );

@@ -8,7 +8,7 @@ public class UploadImageCommandValidator : AbstractValidator<UploadImageCommand>
 {
     public UploadImageCommandValidator(IConfiguration configuration)
     {
-        var maxUploadSizeMb = int.TryParse(configuration[ConfigurationKeys.Image.MaxUploadSizeMb], out var mb) ? mb : 10;
+        var maxUploadSizeMb = ImageUploadLimits.GetMaxUploadSizeMb(configuration);
         var maxUploadSizeBytes = maxUploadSizeMb * 1024L * 1024L;
 
         RuleFor(x => x.UserId)

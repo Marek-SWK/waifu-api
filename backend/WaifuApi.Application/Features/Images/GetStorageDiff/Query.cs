@@ -17,7 +17,8 @@ namespace WaifuApi.Application.Features.Images.GetStorageDiff;
 public enum StorageDiffMode
 {
     OrphansInS3,
-    MissingFromS3
+    MissingFromS3,
+    MissingThumbnails
 }
 
 public class StorageDiffDto
@@ -72,10 +73,25 @@ public class GetStorageDiffQueryHandler : IQueryHandler<GetStorageDiffQuery, Pag
         {
             var dbFileNames = new HashSet<string>(dbFileMap.Keys);
             results = s3Keys
-                .Where(key => !dbFileNames.Contains(key))
+                .Where(key => !IsKnownImageObject(key, dbFileNames))
                 .Select(key => new StorageDiffDto
                 {
                     FileName = key
+                })
+                .ToList();
+        }
+        else if (request.Mode == StorageDiffMode.MissingThumbnails)
+        {
+            results = dbImages
+                .Where(i =>
+                    !i.IsAnimated &&
+                    s3Set.Contains($"{i.Id}{i.Extension}") &&
+                    !s3Set.Contains($"thumbs/{i.Id}{i.Extension}.webp"))
+                .Select(i => new StorageDiffDto
+                {
+                    Id = i.Id,
+                    FileName = $"thumbs/{i.Id}{i.Extension}.webp",
+                    Image = i.ToDto(_cdnBaseUrl, true)
                 })
                 .ToList();
         }
@@ -95,5 +111,32 @@ public class GetStorageDiffQueryHandler : IQueryHandler<GetStorageDiffQuery, Pag
         var totalCount = results.Count;
         var paged = results.Skip((page - 1) * pageSize).Take(pageSize).ToList();
         return new PaginatedList<StorageDiffDto>(paged, totalCount, page, pageSize, _maxPageSize, _defaultPageSize);
+    }
+
+    private static bool IsKnownImageObject(string key, HashSet<string> dbFileNames)
+    {
+        if (dbFileNames.Contains(key))
+            return true;
+
+        const string thumbnailsPrefix = "thumbs/";
+        const string legacy640Prefix = "thumbs/640/";
+        const string webpSuffix = ".webp";
+
+        if (key.StartsWith(legacy640Prefix, StringComparison.Ordinal))
+            return false;
+
+        if (!key.StartsWith(thumbnailsPrefix, StringComparison.Ordinal))
+            return false;
+
+        var thumbnailFileName = key[thumbnailsPrefix.Length..];
+
+        // Current thumbnails are flat and correspond to the original filename plus .webp.
+        if (thumbnailFileName.Length <= webpSuffix.Length
+            || thumbnailFileName.Contains('/')
+            || !thumbnailFileName.EndsWith(webpSuffix, StringComparison.Ordinal))
+            return false;
+
+        var originalFileName = thumbnailFileName[..^webpSuffix.Length];
+        return dbFileNames.Contains(originalFileName);
     }
 }

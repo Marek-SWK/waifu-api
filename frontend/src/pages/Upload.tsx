@@ -11,6 +11,7 @@ import { useMetadata } from '../hooks/useMetadata';
 import { ImageDto, Role } from '../types';
 import { useRequireAuth } from '../hooks/useRequireAuth';
 import { getEnv } from '../utils/env';
+import { getMaxUploadSizeMb } from '../utils/uploadLimit';
 
 interface UploadForm {
   file: FileList;
@@ -56,9 +57,19 @@ const Upload = () => {
   }, [fileList]);
 
   const onSubmit = async (data: UploadForm) => {
+    const file = data.file?.[0];
+    if (!file) return;
+
+    const maxUploadSizeMb = getMaxUploadSizeMb();
+    if (file.size > maxUploadSizeMb * 1024 * 1024) {
+      const fileSizeMb = (file.size / (1024 * 1024)).toFixed(1);
+      showNotification('error', `This file is ${fileSizeMb} MB. The maximum upload size is ${maxUploadSizeMb} MB.`);
+      return;
+    }
+
     setIsUploading(true);
     const formData = new FormData();
-    formData.append('file', data.file[0]);
+    formData.append('file', file);
 
     // Updated keys: tags (slugs) and artists (ids)
     selectedTags.forEach(tag => formData.append('tags', tag.slug || slugify(tag.name.trim())));

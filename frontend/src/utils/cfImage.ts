@@ -1,12 +1,14 @@
-
 /**
  * Use pre-generated WebP thumbnails stored in SeaweedFS.
+ * Cards and previews share the single 640-pixel thumbnail.
  * Original image URLs remain unchanged in the API.
  */
 
 import { getEnv } from './env';
 
-function thumbnail(url: string, width: 640 | 1280): string {
+function thumbnail(url: string, isAnimated: boolean): string {
+    if (isAnimated) return url;
+
     try {
         const u = new URL(url);
         const cdnBaseUrl = getEnv('VITE_CDN_URL');
@@ -15,7 +17,7 @@ function thumbnail(url: string, width: 640 | 1280): string {
 
         const cdn = new URL(cdnBaseUrl);
 
-        // Only use thumbnails for images from our CDN
+        // Only use thumbnails for images from our CDN.
         if (u.origin !== cdn.origin) {
             return url;
         }
@@ -25,20 +27,13 @@ function thumbnail(url: string, width: 640 | 1280): string {
             return url;
         }
 
-        // For example:
-        // /7540.png -> /thumbs/640/7540.png.webp
-        return `${u.origin}/thumbs/${width}${u.pathname}.webp`;
-
+        return u.origin + '/thumbs' + u.pathname + '.webp';
     } catch {
         return url;
     }
 }
 
-// Small thumbnails for gallery and image cards
-export const imgCard = (url: string): string =>
-    thumbnail(url, 640);
+export const imgCard = (url: string, isAnimated = false): string => thumbnail(url, isAnimated);
 
-// Larger thumbnails for previews and home page
-export const imgPreview = (url: string): string =>
-    thumbnail(url, 1280);
-
+// Kept as an alias for callers; previews now use the same 640-pixel thumbnail.
+export const imgPreview = imgCard;
