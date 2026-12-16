@@ -39,6 +39,29 @@ const useColumnCount = () => {
     return count;
 };
 
+const distributeImagesByEstimatedHeight = (images: ImageDto[], columnCount: number): ImageDto[][] => {
+    const columns: ImageDto[][] = Array.from({ length: columnCount }, () => []);
+    const estimatedHeights = Array.from({ length: columnCount }, () => 0);
+    const gapRatio = 0.06;
+
+    images.forEach(image => {
+        let shortestColumn = 0;
+        for (let column = 1; column < columnCount; column += 1) {
+            if (estimatedHeights[column] < estimatedHeights[shortestColumn]) {
+                shortestColumn = column;
+            }
+        }
+
+        columns[shortestColumn].push(image);
+        const heightRatio = image.width > 0 && image.height > 0
+            ? image.height / image.width
+            : 1;
+        estimatedHeights[shortestColumn] += heightRatio + gapRatio;
+    });
+
+    return columns;
+};
+
 const ImageGrid = ({
                        images, isLoading, error, onRetry,
                        onEdit, onSuggest, onDelete, onRemove,
@@ -81,11 +104,7 @@ const ImageGrid = ({
         );
     }
 
-    // Distribute images round-robin into N columns so reading order is row-by-row.
-    // Item index i goes to column (i % colCount). With uniform heights this looks like a grid;
-    // with varied heights items stack naturally with no balancing artifacts.
-    const columns: ImageDto[][] = Array.from({ length: colCount }, () => []);
-    images.forEach((img, i) => columns[i % colCount].push(img));
+    const columns = distributeImagesByEstimatedHeight(images, colCount);
 
     return (
         <div className="flex gap-4 pb-10 items-start">
