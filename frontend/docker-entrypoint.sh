@@ -13,6 +13,7 @@ echo "  VITE_STATUS_URL: \"${VITE_STATUS_URL}\"," >> /usr/share/nginx/html/confi
 echo "  VITE_GITHUB_URL: \"${VITE_GITHUB_URL}\"," >> /usr/share/nginx/html/config.js
 echo "  VITE_TOS_URL: \"${VITE_TOS_URL}\"," >> /usr/share/nginx/html/config.js
 echo "  VITE_UPLOAD_MAX_SIZE_MB: \"${VITE_UPLOAD_MAX_SIZE_MB}\"," >> /usr/share/nginx/html/config.js
+echo "  VITE_GALLERY_INFINITE_SCROLL: \"${VITE_GALLERY_INFINITE_SCROLL:-random}\"," >> /usr/share/nginx/html/config.js
 echo "  VITE_CDN_URL: \"${VITE_CDN_URL:-}\"" >> /usr/share/nginx/html/config.js
 echo "};" >> /usr/share/nginx/html/config.js
 

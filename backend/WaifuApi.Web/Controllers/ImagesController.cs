@@ -83,6 +83,7 @@ public class ImagesController : ControllerBase
             ByteSize = request.ByteSize,
             Page = request.Page,
             PageSize = request.PageSize,
+            RandomSeed = request.RandomSeed,
             UserId = _currentUser.UserId,
             UserRole = _currentUser.UserRole,
             UploaderId = _currentUser.IsModeratorOrAdmin ? request.UploaderId : null,

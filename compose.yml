@@ -37,6 +37,7 @@ services:
       - VITE_TOS_URL=${DOCS_URL}/docs/terms-of-service
       - VITE_CDN_URL=${Cdn__BaseUrl}
       - VITE_UPLOAD_MAX_SIZE_MB=${Image__MaxUploadSizeMb}
+      - VITE_GALLERY_INFINITE_SCROLL=${Gallery__InfiniteScroll:-random}
     ports:
       - "127.0.0.1:${FRONTEND_PORT}:80"
     depends_on:

@@ -1,4 +1,4 @@
-﻿import { useState, ReactNode } from 'react';
+﻿import { useEffect, useRef, useState, ReactNode } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { ImageDto, Role, ImageFormData, ImageOrderBy, ReviewableContentType } from '../../types';
 import { useAuth } from '../../context/AuthContext';
@@ -31,6 +31,13 @@ interface GalleryLayoutProps {
     emptyState?: ReactNode;
     onRemoveFromAlbum?: (id: number) => void;
     readOnly?: boolean;
+    infiniteScroll?: boolean;
+    onLoadMore?: () => void;
+    hasMore?: boolean;
+    isLoadingMore?: boolean;
+    isLoadMoreError?: boolean;
+    onRefresh?: () => void;
+    showRefreshButton?: boolean;
 }
 
 export const GalleryLayout = ({
@@ -47,7 +54,14 @@ export const GalleryLayout = ({
                                   sortOptions,
                                   emptyState,
                                   onRemoveFromAlbum,
-                                  readOnly = false
+                                  readOnly = false,
+                                  infiniteScroll = false,
+                                  onLoadMore,
+                                  hasMore = false,
+                                  isLoadingMore = false,
+                                  isLoadMoreError = false,
+                                  onRefresh,
+                                  showRefreshButton = true
                               }: GalleryLayoutProps) => {
     const { user } = useAuth();
     const { showNotification } = useNotification();
@@ -57,6 +71,24 @@ export const GalleryLayout = ({
     const { showTags, toggle: toggleTags } = useTagView();
 
     const [showFilters, setShowFilters] = useState(false);
+    const scrollContainerRef = useRef<HTMLDivElement>(null);
+    const loadMoreRef = useRef<HTMLDivElement>(null);
+
+    useEffect(() => {
+        if (!infiniteScroll || !onLoadMore || !hasMore || isLoadingMore || isLoadMoreError) return;
+        const root = scrollContainerRef.current;
+        const sentinel = loadMoreRef.current;
+        if (!root || !sentinel || typeof IntersectionObserver === 'undefined') return;
+
+        const observer = new IntersectionObserver(
+            entries => {
+                if (entries.some(entry => entry.isIntersecting)) onLoadMore();
+            },
+            { root, rootMargin: '600px 0px' }
+        );
+        observer.observe(sentinel);
+        return () => observer.disconnect();
+    }, [hasMore, infiniteScroll, isLoadMoreError, isLoadingMore, onLoadMore]);
     const [isDeleteModalOpen, setIsDeleteModalOpen] = useState(false);
     const [imageToDelete, setImageToDelete] = useState<number | null>(null);
     const [editingImage, setEditingImage] = useState<ImageDto | null>(null);
@@ -66,6 +98,11 @@ export const GalleryLayout = ({
 
     const isAdmin = user?.role === Role.Admin;
     const isAdminOrModerator = user && (user.role === Role.Admin || user.role === Role.Moderator);
+
+    const handleRefresh = () => {
+        scrollContainerRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
+        (onRefresh ?? refetch)();
+    };
 
     const confirmDelete = (id: number) => {
         setImageToDelete(id);
@@ -105,9 +142,9 @@ export const GalleryLayout = ({
     return (
         <div className="flex h-full relative overflow-hidden">
             <div className="flex-1 flex flex-col relative min-w-0 overflow-hidden">
-                <FloatingRefreshButton onRefresh={refetch} />
+                {showRefreshButton && <FloatingRefreshButton onRefresh={handleRefresh} />}
 
-                <div className="flex-1 overflow-y-auto p-4 md:p-6">
+                <div ref={scrollContainerRef} className="flex-1 overflow-y-auto p-4 md:p-6">
                     <div className="flex flex-col md:flex-row md:items-start justify-between px-4 md:px-6 py-4 border-b border-border backdrop-blur-xl z-10 shrink-0 gap-4 -mx-4 md:-mx-6 -mt-4 md:-mt-6 mb-4">
                         <div className="min-w-0 flex-1">
                             {headerContent || (
@@ -154,12 +191,29 @@ export const GalleryLayout = ({
                         )}
                     />
 
-                    <Pagination
-                        currentPage={page}
-                        totalPages={totalPages}
-                        setPage={setPage}
-                        disabled={currentSort === ImageOrderBy.Random}
-                    />
+                    {infiniteScroll ? (
+                        hasMore && (
+                            <div
+                                ref={loadMoreRef}
+                                className="flex min-h-12 items-center justify-center py-4 text-sm text-muted-foreground"
+                                aria-live="polite"
+                            >
+                                {isLoadingMore ? <span>Loading more images...</span> : null}
+                                {isLoadMoreError ? (
+                                    <button type="button" onClick={onLoadMore} className="font-semibold text-primary hover:underline">
+                                        Retry loading more
+                                    </button>
+                                ) : null}
+                            </div>
+                        )
+                    ) : (
+                        <Pagination
+                            currentPage={page}
+                            totalPages={totalPages}
+                            setPage={setPage}
+                            disabled={currentSort === ImageOrderBy.Random}
+                        />
+                    )}
                 </div>
             </div>
 

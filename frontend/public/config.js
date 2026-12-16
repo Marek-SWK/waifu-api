@@ -10,5 +10,6 @@
     VITE_GITHUB_URL: "",
     VITE_TOS_URL: "",
     VITE_UPLOAD_MAX_SIZE_MB: "",
+    VITE_GALLERY_INFINITE_SCROLL: "",
     VITE_CDN_URL: ""
 };

@@ -1,4 +1,4 @@
-﻿import { useQuery } from '@tanstack/react-query';
+﻿import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import api from '../services/api';
 import { ImageDto, PaginatedList, NsfwMode, AnimatedMode, Orientation, ImageOrderBy, ReviewStatusFilter } from '../types';
 import { useAuth } from '../context/AuthContext';
@@ -28,6 +28,37 @@ export interface ImageFilters {
   reviewStatus?: ReviewStatusFilter;
 }
 
+const buildImageQueryParams = (
+  filters: ImageFilters,
+  includeMyPendingChildren: boolean | undefined,
+  page = filters.page,
+  randomSeed?: number,
+) => buildQueryParams({
+  params: {
+    isNsfw: filters.isNsfw,
+    isAnimated: filters.isAnimated,
+    orderBy: filters.orderBy,
+    orientation: filters.orientation,
+    width: filters.width,
+    height: filters.height,
+    byteSize: filters.byteSize,
+    page,
+    pageSize: filters.pageSize,
+    randomSeed,
+    uploaderId: filters.uploaderId,
+    reviewStatus: filters.reviewStatus,
+    includeMyPendingChildren,
+  },
+  arrays: {
+    includedTags: filters.includedTags,
+    excludedTags: filters.excludedTags,
+    includedArtists: filters.includedArtists,
+    excludedArtists: filters.excludedArtists,
+    includedIds: filters.includedIds,
+    excludedIds: filters.excludedIds,
+  },
+});
+
 export const useImages = (filters: ImageFilters) => {
   const { user } = useAuth();
   // Show a regular user their own pending tags/artists ON each image (the gallery list itself stays accepted-only,
@@ -39,30 +70,7 @@ export const useImages = (filters: ImageFilters) => {
   return useQuery({
     queryKey: ['images', filters, user?.id],
     queryFn: async () => {
-      const params = buildQueryParams({
-        params: {
-          isNsfw: filters.isNsfw,
-          isAnimated: filters.isAnimated,
-          orderBy: filters.orderBy,
-          orientation: filters.orientation,
-          width: filters.width,
-          height: filters.height,
-          byteSize: filters.byteSize,
-          page: filters.page,
-          pageSize: filters.pageSize,
-          uploaderId: filters.uploaderId,
-          reviewStatus: filters.reviewStatus,
-          includeMyPendingChildren,
-        },
-        arrays: {
-          includedTags: filters.includedTags,
-          excludedTags: filters.excludedTags,
-          includedArtists: filters.includedArtists,
-          excludedArtists: filters.excludedArtists,
-          includedIds: filters.includedIds,
-          excludedIds: filters.excludedIds,
-        },
-      });
+      const params = buildImageQueryParams(filters, includeMyPendingChildren);
 
       const albumUser = filters.albumUserId || 'me';
       const endpoint = isAlbumRequest
@@ -73,6 +81,29 @@ export const useImages = (filters: ImageFilters) => {
       return data;
     },
     enabled: isEnabled && (!isAlbumRequest || (isAlbumRequest && !!user)),
+    staleTime: 0,
+    refetchOnWindowFocus: false,
+  });
+};
+
+export const useInfiniteImages = (filters: ImageFilters, randomSeed?: number) => {
+  const { user } = useAuth();
+  const includeMyPendingChildren = user && !canModerate(user) ? true : undefined;
+  const isEnabled = filters.enabled !== undefined ? filters.enabled : true;
+  const queryFilters = { ...filters, page: undefined, enabled: undefined };
+
+  return useInfiniteQuery({
+    queryKey: ['infinite-images', queryFilters, randomSeed, user?.id],
+    initialPageParam: 1,
+    queryFn: async ({ pageParam }) => {
+      const params = buildImageQueryParams(filters, includeMyPendingChildren, pageParam, randomSeed);
+      const { data } = await api.get<PaginatedList<ImageDto>>('/images', { params });
+      return data;
+    },
+    getNextPageParam: lastPage => lastPage.pageNumber < lastPage.totalPages
+      ? lastPage.pageNumber + 1
+      : undefined,
+    enabled: isEnabled,
     staleTime: 0,
     refetchOnWindowFocus: false,
   });

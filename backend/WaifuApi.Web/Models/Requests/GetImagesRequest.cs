@@ -76,6 +76,12 @@ public class GetImagesRequest
     public int Page { get; set; } = 1;
 
     /// <summary>
+    /// Optional seed for a stable random ordering across pages.
+    /// </summary>
+    [Description("Optional seed for a stable random ordering across pages.")]
+    public long? RandomSeed { get; set; }
+
+    /// <summary>
     /// Number of results per page.
     /// </summary>
     [Description("Number of results per page.")]                                                                                                                                                                         

@@ -33,6 +33,7 @@ public class GetImagesQuery : IQuery<PaginatedList<ImageDto>>
     public Orientation Orientation { get; set; } = Orientation.All;
     public int Page { get; set; } = 1;
     public int PageSize { get; set; }
+    public long? RandomSeed { get; set; }
     public string Width { get; set; } = string.Empty;
     public string Height { get; set; } = string.Empty;
     public string ByteSize { get; set; } = string.Empty;
@@ -153,9 +154,9 @@ public class GetImagesQueryHandler : IQueryHandler<GetImagesQuery, PaginatedList
         {
             query = request.OrderBy switch
             {
-                ImageOrderBy.UploadedAt => query.OrderByDescending(i => i.UploadedAt),
-                ImageOrderBy.Favorites => query.OrderByDescending(i => _context.AlbumItems.Count(ai => ai.ImageId == i.Id && ai.Album.IsDefault)),
-                _ => query.OrderBy(i => EF.Functions.Random())
+                ImageOrderBy.UploadedAt => query.OrderByDescending(i => i.UploadedAt).ThenByDescending(i => i.Id),
+                ImageOrderBy.Favorites => query.OrderByDescending(i => _context.AlbumItems.Count(ai => ai.ImageId == i.Id && ai.Album.IsDefault)).ThenByDescending(i => i.Id),
+                _ => OrderRandomly(query, request.RandomSeed)
             };
 
             totalCount = await query.CountAsync(cancellationToken);
@@ -185,6 +186,24 @@ public class GetImagesQueryHandler : IQueryHandler<GetImagesQuery, PaginatedList
         }).ToList();
 
         return new PaginatedList<ImageDto>(imageDtos, totalCount, page, pageSize, _maxPageSize, _defaultPageSize);
+    }
+
+    private const long RandomOrderPrime = 1_000_003;
+
+    private static IOrderedQueryable<Image> OrderRandomly(IQueryable<Image> query, long? randomSeed)
+    {
+        if (!randomSeed.HasValue)
+        {
+            return query.OrderBy(i => EF.Functions.Random());
+        }
+
+        var seed = unchecked((ulong)randomSeed.Value);
+        var multiplier = (long)(seed % (RandomOrderPrime - 1)) + 1;
+        var offset = (long)((seed / (RandomOrderPrime - 1)) % RandomOrderPrime);
+
+        return query
+            .OrderBy(i => ((i.Id % RandomOrderPrime) * multiplier + offset) % RandomOrderPrime)
+            .ThenBy(i => i.Id);
     }
 
     private static IQueryable<Image> ApplyChildrenReviewStatusIncludes(IQueryable<Image> query, ReviewStatusFilter filter, bool includeMyPendingChildren, long? userId)
